@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/notifications/missed-attendance",
+      "schedule": "0 17 * * *"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "612716976559",
+    "project_id": "hypertrack-ems",
+    "storage_bucket": "hypertrack-ems.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:612716976559:android:e4fdc5d4a1c0d80dc8375a",
+        "android_client_info": {
+          "package_name": "com.geoattend.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyABiSK0zcqbHNNoa3epAhStu8hHSv_J-g0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,10 @@
+pmOnFail: ignore
+
+minimumReleaseAgeExclude:
+  - '@next/*'
+  - next
+
+# Firebase's supported install-time scripts are required by FCM dependencies.
+allowBuilds:
+  '@firebase/util': true
+  protobufjs: true
