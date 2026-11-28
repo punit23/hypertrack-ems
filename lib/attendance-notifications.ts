@@ -21,7 +21,7 @@ const REMINDER_ID_MAX = 2999
 let webPushRegistrationAttempted = false
 
 function storageKey(kind: 'checkin' | 'checkout', dateKey: string, scheduleTime: string) {
-  return `geoattend_reminder_${kind}_${dateKey}_${scheduleTime}`
+  return `hypertrackems_reminder_${kind}_${dateKey}_${scheduleTime}`
 }
 
 function wasNotified(kind: 'checkin' | 'checkout', dateKey: string, scheduleTime: string): boolean {
@@ -168,7 +168,7 @@ async function syncNativeReminders(params: {
         notifications.push({
           id: 1000 + index,
           title: isToday && startAt.getTime() <= params.now.getTime() ? 'Missed check-in reminder' : 'Check-in reminder',
-          body: `Your shift starts at ${formatWorkTime12h(params.workStartTime)}. Please mark your check-in in GeoAttend.`,
+          body: `Your shift starts at ${formatWorkTime12h(params.workStartTime)}. Please mark your check-in in HyperTrackEMS.`,
           channelId: CHANNEL_ID,
           schedule: { at: fireAt, allowWhileIdle: true },
         })
@@ -187,7 +187,7 @@ async function syncNativeReminders(params: {
         notifications.push({
           id: 2000 + index,
           title: isToday && endAt.getTime() <= params.now.getTime() ? 'Missed check-out reminder' : 'Check-out reminder',
-          body: `Your shift ends at ${formatWorkTime12h(params.workEndTime)}. Remember to mark your check-out in GeoAttend.`,
+          body: `Your shift ends at ${formatWorkTime12h(params.workEndTime)}. Remember to mark your check-out in HyperTrackEMS.`,
           channelId: CHANNEL_ID,
           schedule: { at: fireAt, allowWhileIdle: true },
         })
@@ -243,16 +243,16 @@ export async function syncAttendanceReminders(params: {
         markNotified('checkin', todayKey, workStartTime)
         await showWebNotification(
           'Missed check-in reminder',
-          `Your shift started at ${formatWorkTime12h(workStartTime)}. Please mark your check-in in GeoAttend.`,
-          `geoattend-checkin-${todayKey}`
+          `Your shift started at ${formatWorkTime12h(workStartTime)}. Please mark your check-in in HyperTrackEMS.`,
+          `hypertrackems-checkin-${todayKey}`
         ).catch(() => undefined)
       }
       if (missedCheckOut && !wasNotified('checkout', todayKey, workEndTime)) {
         markNotified('checkout', todayKey, workEndTime)
         await showWebNotification(
           'Missed check-out reminder',
-          `Your shift ended at ${formatWorkTime12h(workEndTime)}. Remember to mark your check-out in GeoAttend.`,
-          `geoattend-checkout-${todayKey}`
+          `Your shift ended at ${formatWorkTime12h(workEndTime)}. Remember to mark your check-out in HyperTrackEMS.`,
+          `hypertrackems-checkout-${todayKey}`
         ).catch(() => undefined)
       }
     }

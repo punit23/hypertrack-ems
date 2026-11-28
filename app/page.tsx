@@ -208,10 +208,10 @@ async function getAttendancePosition() {
 function locationPermissionNotice(error: unknown) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (message.includes("denied") || message.includes("permission"))
-    return "Location permission is required to check in and out. Allow GeoAttend or your browser to use precise location. If access was blocked, enable it in your device or browser settings and try again.";
+    return "Location permission is required to check in and out. Allow HyperTrackEMS or your browser to use precise location. If access was blocked, enable it in your device or browser settings and try again.";
   if (message.includes("unavailable") || message.includes("disabled"))
     return "Your device location is turned off or unavailable. Turn on Location Services and try again.";
-  return "We could not get your current location. Turn on Location Services, allow precise location for GeoAttend or your browser, and try again.";
+  return "We could not get your current location. Turn on Location Services, allow precise location for HyperTrackEMS or your browser, and try again.";
 }
 
 export default function Page() {
@@ -665,7 +665,7 @@ export default function Page() {
             className="size-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
           />
           <div>
-            <p className="text-lg font-bold leading-tight">GeoAttend</p>
+            <p className="text-lg font-bold leading-tight">HyperTrackEMS</p>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
               Workspace intelligence
             </p>
@@ -750,7 +750,7 @@ export default function Page() {
                   className="size-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
                 />
                 <div>
-                  <p className="text-lg font-bold leading-tight">GeoAttend</p>
+                  <p className="text-lg font-bold leading-tight">HyperTrackEMS</p>
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
                     Workspace intelligence
                   </p>
@@ -1716,7 +1716,7 @@ function AdminContent({
   return (
     <Panel
       title="Settings"
-      description="Workspace controls for your GeoAttend organization."
+      description="Workspace controls for your HyperTrackEMS organization."
     >
       <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
         <div>

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">GeoAttend</string>
-    <string name="title_activity_main">GeoAttend</string>
+    <string name="app_name">HyperTrackEMS</string>
+    <string name="title_activity_main">HyperTrackEMS</string>
     <string name="package_name">com.geoattend.app</string>
     <string name="custom_url_scheme">com.geoattend.app</string>
 </resources>
