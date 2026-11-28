@@ -37,9 +37,13 @@ export default function SignInPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-5 py-8">
       <form onSubmit={submit} className="flex w-full max-w-md flex-col gap-6 rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div>
-          <p className="text-sm font-bold text-blue-600">GeoAttend</p>
-          <h1 className="mt-2 text-3xl font-bold text-slate-900">Welcome back</h1>
+        <div className="flex flex-col items-center text-center">
+          <img
+            src="/hypertrack-logo.png"
+            alt="HyperTrack — Always there"
+            className="h-24 w-auto object-contain"
+          />
+          <h1 className="mt-4 text-3xl font-bold text-slate-900">Welcome back</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to mark attendance and view your history.</p>
         </div>
         <label className="flex flex-col gap-2 text-sm font-semibold text-slate-700">

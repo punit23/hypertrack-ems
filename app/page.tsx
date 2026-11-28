@@ -659,9 +659,11 @@ export default function Page() {
     <main className="min-h-screen overflow-x-hidden bg-[#f7f9fc] text-[#15294b]">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[234px] flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="flex h-[76px] shrink-0 items-center gap-3 border-b border-slate-100 px-5">
-          <div className="grid size-9 place-items-center rounded-xl bg-blue-600 text-white">
-            <MapPin />
-          </div>
+          <img
+            src="/hypertrack-mark.png"
+            alt="HyperTrack"
+            className="size-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+          />
           <div>
             <p className="text-lg font-bold leading-tight">GeoAttend</p>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
@@ -742,9 +744,11 @@ export default function Page() {
           >
             <div className="flex h-[76px] items-center justify-between border-b border-slate-100 px-5">
               <div className="flex items-center gap-3">
-                <div className="grid size-9 place-items-center rounded-xl bg-blue-600 text-white">
-                  <MapPin aria-hidden="true" />
-                </div>
+                <img
+                  src="/hypertrack-mark.png"
+                  alt="HyperTrack"
+                  className="size-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+                />
                 <div>
                   <p className="text-lg font-bold leading-tight">GeoAttend</p>
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
@@ -841,6 +845,12 @@ export default function Page() {
           >
             <Menu aria-hidden="true" className="size-5" />
           </button>
+          <img
+            src="/hypertrack-mark.png"
+            alt=""
+            aria-hidden="true"
+            className="size-7 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5 sm:hidden"
+          />
           <p className="min-w-0 truncate text-sm font-bold text-slate-800 sm:hidden">
             {activeLabel}
           </p>

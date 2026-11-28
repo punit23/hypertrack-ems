@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
@@ -42,8 +44,26 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
   page.drawRectangle({ x: 0, y: 690, width: 612, height: 102, color: navy })
   page.drawRectangle({ x: 0, y: 687, width: 612, height: 3, color: blue })
-  page.drawText('GEOATTEND', { x: 44, y: 748, size: 10, font: bold, color: rgb(0.75, 0.83, 0.97) })
+  page.drawText('HYPERTRACK', { x: 44, y: 748, size: 10, font: bold, color: rgb(0.75, 0.83, 0.97) })
   page.drawText('Salary slip', { x: 44, y: 711, size: 25, font: bold, color: rgb(1, 1, 1) })
+  try {
+    const logoBytes = await readFile(path.join(process.cwd(), 'public', 'hypertrack-logo.png'))
+    const logoImage = await document.embedPng(logoBytes)
+    const boxX = 468
+    const boxY = 702
+    const boxW = 104
+    const boxH = 78
+    page.drawRectangle({ x: boxX, y: boxY, width: boxW, height: boxH, color: rgb(1, 1, 1) })
+    const dims = logoImage.scaleToFit(boxW - 12, boxH - 10)
+    page.drawImage(logoImage, {
+      x: boxX + (boxW - dims.width) / 2,
+      y: boxY + (boxH - dims.height) / 2,
+      width: dims.width,
+      height: dims.height,
+    })
+  } catch {
+    // Continue rendering the salary slip even if the logo asset cannot be read.
+  }
   page.drawText(pdfText(formatPayrollMonth(record.payrollMonth)), { x: 44, y: 672, size: 13, font: bold, color: blue })
   page.drawText(`Credited ${new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(record.creditedAt))}`, { x: 44, y: 651, size: 10, font: regular, color: muted })
 
