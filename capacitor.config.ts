@@ -5,9 +5,9 @@ const config: CapacitorConfig = {
   appName: 'HyperTrackEMS',
   webDir: 'android-web',
   server: {
-    url: 'https://hypertrack-attendance.vercel.app',
+    url: 'https://hypertrack-ems.vercel.app',
     cleartext: false,
-    allowNavigation: ['hypertrack-attendance.vercel.app'],
+    allowNavigation: ['hypertrack-ems.vercel.app'],
   },
   plugins: {
     LocalNotifications: {

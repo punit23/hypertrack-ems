@@ -1,8 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { pool } from '@/lib/db'
 
-const customProductionUrl = 'https://hypertrack-attendance.vercel.app'
-
 function createAuth() {
   const secret = process.env.BETTER_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim()
 
@@ -11,7 +9,6 @@ function createAuth() {
     ...(secret ? { secret } : {}),
     baseURL:
       process.env.BETTER_AUTH_URL ??
-      (process.env.NODE_ENV === 'production' ? customProductionUrl : undefined) ??
       (process.env.VERCEL_PROJECT_PRODUCTION_URL
         ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
         : process.env.VERCEL_URL
@@ -29,7 +26,6 @@ function createAuth() {
         : []),
       ...(process.env.NODE_ENV === 'production'
         ? [
-            customProductionUrl,
             ...(process.env.BETTER_AUTH_URL ? [new URL(process.env.BETTER_AUTH_URL).origin] : []),
             ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
             ...(process.env.VERCEL_PROJECT_PRODUCTION_URL ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`] : []),
