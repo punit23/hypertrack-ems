@@ -31,8 +31,8 @@ export async function GET(request: Request) {
   for (const employee of activeEmployees) {
     const record = todayAttendance.find((item) => item.employeeId === employee.id && item.userId === employee.userId)
     const pending = [
-      !record && now.time >= employee.workStartTime ? { key: `missed-checkin:${employee.id}:${now.date}`, title: 'Missed check-in', body: `Your shift started at ${employee.workStartTime}. Please check in to HyperTrackEMS.` } : null,
-      record && !record.checkOutAt && now.time >= employee.workEndTime ? { key: `missed-checkout:${employee.id}:${now.date}`, title: 'Missed check-out', body: `Your shift ended at ${employee.workEndTime}. Please check out in HyperTrackEMS.` } : null,
+      !record && now.time >= employee.workStartTime ? { key: `missed-checkin:${employee.id}:${now.date}`, title: 'Missed check-in', body: `Your shift started at ${employee.workStartTime}. Please check in to HyperTrack EMS.` } : null,
+      record && !record.checkOutAt && now.time >= employee.workEndTime ? { key: `missed-checkout:${employee.id}:${now.date}`, title: 'Missed check-out', body: `Your shift ended at ${employee.workEndTime}. Please check out in HyperTrack EMS.` } : null,
     ].filter((item): item is { key: string; title: string; body: string } => item !== null)
 
     for (const notification of pending) {

@@ -44,7 +44,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
 
   page.drawRectangle({ x: 0, y: 690, width: 612, height: 102, color: navy })
   page.drawRectangle({ x: 0, y: 687, width: 612, height: 3, color: blue })
-  page.drawText('HYPERTRACKEMS', { x: 44, y: 748, size: 10, font: bold, color: rgb(0.75, 0.83, 0.97) })
+  page.drawText('HYPERTRACK EMS', { x: 44, y: 748, size: 10, font: bold, color: rgb(0.75, 0.83, 0.97) })
   page.drawText('Salary slip', { x: 44, y: 711, size: 25, font: bold, color: rgb(1, 1, 1) })
   try {
     const logoBytes = await readFile(path.join(process.cwd(), 'public', 'hypertrack-logo.png'))
