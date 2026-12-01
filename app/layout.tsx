@@ -4,9 +4,9 @@ import { FirebaseAnalytics } from '@/components/firebase-analytics'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'HyperTrackEMS | Workplace Intelligence',
+  title: 'HyperTrack EMS | Workplace Intelligence',
   description: 'A workforce operations platform for location-verified attendance, employee management, and attendance-based monthly payroll.',
-  applicationName: 'HyperTrackEMS',
+  applicationName: 'HyperTrack EMS',
   generator: 'v0.app',
   icons: {
     icon: [

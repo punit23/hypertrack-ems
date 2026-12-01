@@ -168,7 +168,7 @@ async function syncNativeReminders(params: {
         notifications.push({
           id: 1000 + index,
           title: isToday && startAt.getTime() <= params.now.getTime() ? 'Missed check-in reminder' : 'Check-in reminder',
-          body: `Your shift starts at ${formatWorkTime12h(params.workStartTime)}. Please mark your check-in in HyperTrackEMS.`,
+          body: `Your shift starts at ${formatWorkTime12h(params.workStartTime)}. Please mark your check-in in HyperTrack EMS.`,
           channelId: CHANNEL_ID,
           schedule: { at: fireAt, allowWhileIdle: true },
         })
@@ -187,7 +187,7 @@ async function syncNativeReminders(params: {
         notifications.push({
           id: 2000 + index,
           title: isToday && endAt.getTime() <= params.now.getTime() ? 'Missed check-out reminder' : 'Check-out reminder',
-          body: `Your shift ends at ${formatWorkTime12h(params.workEndTime)}. Remember to mark your check-out in HyperTrackEMS.`,
+          body: `Your shift ends at ${formatWorkTime12h(params.workEndTime)}. Remember to mark your check-out in HyperTrack EMS.`,
           channelId: CHANNEL_ID,
           schedule: { at: fireAt, allowWhileIdle: true },
         })
@@ -243,7 +243,7 @@ export async function syncAttendanceReminders(params: {
         markNotified('checkin', todayKey, workStartTime)
         await showWebNotification(
           'Missed check-in reminder',
-          `Your shift started at ${formatWorkTime12h(workStartTime)}. Please mark your check-in in HyperTrackEMS.`,
+          `Your shift started at ${formatWorkTime12h(workStartTime)}. Please mark your check-in in HyperTrack EMS.`,
           `hypertrackems-checkin-${todayKey}`
         ).catch(() => undefined)
       }
@@ -251,7 +251,7 @@ export async function syncAttendanceReminders(params: {
         markNotified('checkout', todayKey, workEndTime)
         await showWebNotification(
           'Missed check-out reminder',
-          `Your shift ended at ${formatWorkTime12h(workEndTime)}. Remember to mark your check-out in HyperTrackEMS.`,
+          `Your shift ended at ${formatWorkTime12h(workEndTime)}. Remember to mark your check-out in HyperTrack EMS.`,
           `hypertrackems-checkout-${todayKey}`
         ).catch(() => undefined)
       }
