@@ -61,7 +61,7 @@ export default function SignInPage() {
           {status === 'signing-in' ? 'Signing you in…' : status === 'redirecting' ? 'Success — loading workspace…' : 'Sign in'}
         </button>
         {isSubmitting && <p role="status" aria-live="polite" className="-mt-3 text-center text-xs font-medium text-slate-500">{status === 'signing-in' ? 'Verifying your account securely…' : 'Your session is ready. Redirecting shortly…'}</p>}
-        <a href="/downloads/FrontCrewTrack.apk" download="FrontCrewTrack.apk" className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-center font-bold text-blue-700 transition hover:bg-blue-100">
+        <a href="/downloads/FrontCrewEMS.apk" download="FrontCrewEMS.apk" className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-center font-bold text-blue-700 transition hover:bg-blue-100">
           Download the Android app
         </a>
         <p className="-mt-4 text-center text-xs text-slate-500">For Android 7.0 and newer</p>

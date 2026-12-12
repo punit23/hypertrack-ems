@@ -6,7 +6,7 @@ const rootDir = process.cwd()
 const androidDir = path.join(rootDir, 'android')
 const builtApkPath = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
 const downloadDir = path.join(rootDir, 'public', 'downloads')
-const publicApkPath = path.join(downloadDir, 'FrontCrewTrack.apk')
+const publicApkPath = path.join(downloadDir, 'FrontCrewEMS.apk')
 
 function run(command, args, cwd = rootDir) {
   execFileSync(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' })

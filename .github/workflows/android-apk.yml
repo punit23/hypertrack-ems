@@ -42,12 +42,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build FrontCrewTrack APK
+      - name: Build FrontCrewEMS APK
         run: pnpm run android:apk
 
-      - name: Upload FrontCrewTrack APK
+      - name: Upload FrontCrewEMS APK
         uses: actions/upload-artifact@v4
         with:
-          name: FrontCrewTrack-debug-apk
-          path: public/downloads/FrontCrewTrack.apk
+          name: FrontCrewEMS-debug-apk
+          path: public/downloads/FrontCrewEMS.apk
           if-no-files-found: error

@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
   appId: 'com.geoattend.app',
-  appName: 'FrontCrewTrack',
+  appName: 'FrontCrewEMS',
   webDir: 'android-web',
   server: {
     url: 'https://hypertrack-ems.vercel.app',

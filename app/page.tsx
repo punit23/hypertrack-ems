@@ -208,10 +208,10 @@ async function getAttendancePosition() {
 function locationPermissionNotice(error: unknown) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (message.includes("denied") || message.includes("permission"))
-    return "Location permission is required to check in and out. Allow FrontCrewTrack or your browser to use precise location. If access was blocked, enable it in your device or browser settings and try again.";
+    return "Location permission is required to check in and out. Allow FrontCrewEMS or your browser to use precise location. If access was blocked, enable it in your device or browser settings and try again.";
   if (message.includes("unavailable") || message.includes("disabled"))
     return "Your device location is turned off or unavailable. Turn on Location Services and try again.";
-  return "We could not get your current location. Turn on Location Services, allow precise location for FrontCrewTrack or your browser, and try again.";
+  return "We could not get your current location. Turn on Location Services, allow precise location for FrontCrewEMS or your browser, and try again.";
 }
 
 export default function Page() {

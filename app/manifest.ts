@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'FrontCrewTrack',
-    short_name: 'FrontCrewTrack',
+    name: 'FrontCrewEMS',
+    short_name: 'FrontCrewEMS',
     description: 'A workforce operations platform for location-verified attendance, employee management, and attendance-based monthly payroll.',
     start_url: '/',
     display: 'standalone',
