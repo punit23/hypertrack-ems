@@ -11,6 +11,7 @@ let leaveRequestsTableReady: Promise<void> | null = null;
 let accessColumnsReady: Promise<void> | null = null;
 let pushSubscriptionsTableReady: Promise<void> | null = null;
 let pushNotificationDeliveriesTableReady: Promise<void> | null = null;
+let leadManagementTablesReady: Promise<void> | null = null;
 
 /** Ensure per-employee working-time columns exist before querying employees. */
 export function ensureScheduleColumns() {
@@ -128,4 +129,50 @@ export function ensurePushNotificationDeliveriesTable() {
     });
   }
   return pushNotificationDeliveriesTableReady;
+}
+
+/** Create the lead and activity stores used by the sales follow-up workspace. */
+export function ensureLeadManagementTables() {
+  if (!leadManagementTablesReady) {
+    leadManagementTablesReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS "leads" (
+        "id" serial PRIMARY KEY,
+        "created_by_user_id" text NOT NULL REFERENCES "user"("id"),
+        "assigned_to_user_id" text NOT NULL REFERENCES "user"("id"),
+        "contact_name" text NOT NULL,
+        "company_name" text NOT NULL DEFAULT '',
+        "phone" text NOT NULL DEFAULT '',
+        "email" text NOT NULL DEFAULT '',
+        "city" text NOT NULL DEFAULT '',
+        "source" text NOT NULL DEFAULT 'Other',
+        "status" text NOT NULL DEFAULT 'new',
+        "priority" text NOT NULL DEFAULT 'medium',
+        "notes" text NOT NULL DEFAULT '',
+        "next_follow_up_at" timestamp,
+        "last_contacted_at" timestamp,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "leads_assigned_to_user_idx" ON "leads" ("assigned_to_user_id");
+      CREATE INDEX IF NOT EXISTS "leads_status_idx" ON "leads" ("status");
+      CREATE INDEX IF NOT EXISTS "leads_next_follow_up_idx" ON "leads" ("next_follow_up_at");
+      CREATE TABLE IF NOT EXISTS "lead_activities" (
+        "id" serial PRIMARY KEY,
+        "lead_id" integer NOT NULL REFERENCES "leads"("id") ON DELETE CASCADE,
+        "user_id" text NOT NULL REFERENCES "user"("id"),
+        "activity_type" text NOT NULL,
+        "outcome" text NOT NULL DEFAULT '',
+        "note" text NOT NULL DEFAULT '',
+        "next_follow_up_at" timestamp,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "lead_activities_lead_idx" ON "lead_activities" ("lead_id");
+      CREATE INDEX IF NOT EXISTS "lead_activities_user_idx" ON "lead_activities" ("user_id");
+      CREATE INDEX IF NOT EXISTS "lead_activities_created_at_idx" ON "lead_activities" ("created_at");
+    `).then(() => undefined).catch((error) => {
+      leadManagementTablesReady = null;
+      throw error;
+    });
+  }
+  return leadManagementTablesReady;
 }

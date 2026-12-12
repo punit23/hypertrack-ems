@@ -3,6 +3,10 @@
     {
       "path": "/api/notifications/missed-attendance",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/notifications/lead-followups",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

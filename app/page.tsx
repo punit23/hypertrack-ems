@@ -6,6 +6,7 @@ import { Geolocation } from "@capacitor/geolocation";
 import {
   Activity,
   BarChart3,
+  BriefcaseBusiness,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -47,6 +48,7 @@ import {
   LeaveManagement,
   type LeaveRequest,
 } from "@/components/leave-management";
+import { LeadManagement } from "@/components/lead-management";
 
 type Employee = {
   id: number;
@@ -113,6 +115,7 @@ type Module =
   | "dashboard"
   | "attendance"
   | "leave"
+  | "leads"
   | "employees"
   | "payroll"
   | "offices"
@@ -124,6 +127,7 @@ const modules: { id: Module; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "attendance", label: "Attendance", icon: Clock3 },
   { id: "leave", label: "Leave", icon: CalendarDays },
+  { id: "leads", label: "Leads", icon: BriefcaseBusiness },
   { id: "employees", label: "Employees", icon: Users },
   { id: "payroll", label: "Payroll", icon: WalletCards },
   { id: "offices", label: "Offices & Geofences", icon: Building2 },
@@ -266,6 +270,8 @@ export default function Page() {
   }
   useEffect(() => {
     load();
+    if (new URLSearchParams(window.location.search).get("module") === "leads")
+      setModule("leads");
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -676,9 +682,9 @@ export default function Page() {
             Workspace
           </p>
           {(isAdmin
-            ? modules.slice(0, 6)
+            ? modules.slice(0, 7)
             : modules.filter(({ id }) =>
-                ["dashboard", "attendance", "leave", "payroll"].includes(id),
+                ["dashboard", "attendance", "leave", "leads", "payroll"].includes(id),
               )
           ).map(({ id, label, icon: Icon }) => (
             <NavButton
@@ -701,7 +707,7 @@ export default function Page() {
               <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
                 Manage
               </p>
-              {modules.slice(6).map(({ id, label, icon: Icon }) => (
+              {modules.slice(7).map(({ id, label, icon: Icon }) => (
                 <NavButton
                   key={id}
                   active={module === id}
@@ -772,9 +778,9 @@ export default function Page() {
                 Workspace
               </p>
               {(isAdmin
-                ? modules.slice(0, 6)
+                ? modules.slice(0, 7)
                 : modules.filter(({ id }) =>
-                    ["dashboard", "attendance", "leave", "payroll"].includes(id),
+                    ["dashboard", "attendance", "leave", "leads", "payroll"].includes(id),
                   )
               ).map(({ id, label, icon: Icon }) => (
                 <NavButton
@@ -800,7 +806,7 @@ export default function Page() {
                   <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
                     Manage
                   </p>
-                  {modules.slice(6).map(({ id, label, icon: Icon }) => (
+                  {modules.slice(7).map(({ id, label, icon: Icon }) => (
                     <NavButton
                       key={id}
                       active={module === id}
@@ -962,7 +968,9 @@ export default function Page() {
                 : "Track your attendance and review your work history."}
             </p>
           </div>
-          {module === "leave" ? (
+          {module === "leads" ? (
+            <LeadManagement isAdmin={isAdmin} employees={employees} />
+          ) : module === "leave" ? (
             <LeaveManagement
               isAdmin={isAdmin}
               requests={leaveRequests}
@@ -1015,12 +1023,12 @@ export default function Page() {
         >
           {(isAdmin
             ? modules.filter(({ id }) =>
-                ["dashboard", "attendance", "employees", "payroll"].includes(
+                ["dashboard", "attendance", "leads", "employees"].includes(
                   id,
                 ),
               )
             : modules.filter(({ id }) =>
-                ["dashboard", "attendance", "payroll", "settings"].includes(id),
+                ["dashboard", "attendance", "leads", "payroll"].includes(id),
               )
           ).map(({ id, label, icon: Icon }) => (
             <button

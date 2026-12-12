@@ -1,0 +1,271 @@
+import { NextResponse } from "next/server";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { getAccessUser } from "@/lib/access";
+import { db, ensureLeadManagementTables } from "@/lib/db";
+import { auditLogs, employees, leadActivities, leads, user } from "@/lib/db/schema";
+
+const statuses = ["new", "contacted", "qualified", "proposal", "won", "lost"] as const;
+const priorities = ["low", "medium", "high"] as const;
+const activityTypes = ["call", "whatsapp", "email", "note", "follow_up"] as const;
+
+type LeadStatus = (typeof statuses)[number];
+type LeadPriority = (typeof priorities)[number];
+type ActivityType = (typeof activityTypes)[number];
+
+const isStatus = (value: unknown): value is LeadStatus =>
+  typeof value === "string" && statuses.includes(value as LeadStatus);
+const isPriority = (value: unknown): value is LeadPriority =>
+  typeof value === "string" && priorities.includes(value as LeadPriority);
+const isActivityType = (value: unknown): value is ActivityType =>
+  typeof value === "string" && activityTypes.includes(value as ActivityType);
+
+function text(value: unknown, limit = 500) {
+  return typeof value === "string" ? value.trim().slice(0, limit) : "";
+}
+
+function parseDate(value: unknown) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string") return undefined;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+async function getScopedLead(id: number, userId: string, isAdmin: boolean) {
+  return (
+    await db
+      .select()
+      .from(leads)
+      .where(
+        and(
+          eq(leads.id, id),
+          isAdmin ? undefined : eq(leads.assignedToUserId, userId),
+        ),
+      )
+  )[0];
+}
+
+async function isActiveEmployee(userId: string) {
+  const [employee] = await db
+    .select({ id: employees.id })
+    .from(employees)
+    .where(and(eq(employees.userId, userId), eq(employees.status, "Active")));
+  return Boolean(employee);
+}
+
+async function recordAudit(
+  userId: string,
+  action: string,
+  leadId: number,
+  details: string,
+) {
+  await db.insert(auditLogs).values({
+    userId,
+    action,
+    entityType: "lead",
+    entityId: String(leadId),
+    details,
+  });
+}
+
+export async function GET() {
+  const session = await getAccessUser();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  await ensureLeadManagementTables();
+
+  const isAdmin = session.role === "super_admin";
+  const rows = await db
+    .select()
+    .from(leads)
+    .where(isAdmin ? undefined : eq(leads.assignedToUserId, session.id))
+    .orderBy(desc(leads.updatedAt));
+  const ids = rows.map((row) => row.id);
+  const [activities, people] = await Promise.all([
+    ids.length
+      ? db
+          .select()
+          .from(leadActivities)
+          .where(inArray(leadActivities.leadId, ids))
+          .orderBy(desc(leadActivities.createdAt))
+      : Promise.resolve([]),
+    db.select({ id: user.id, name: user.name, email: user.email }).from(user),
+  ]);
+  const peopleById = new Map(people.map((person) => [person.id, person]));
+  const activitiesByLead = new Map<number, typeof activities>();
+  for (const activity of activities) {
+    const existing = activitiesByLead.get(activity.leadId) ?? [];
+    existing.push(activity);
+    activitiesByLead.set(activity.leadId, existing);
+  }
+
+  return NextResponse.json(
+    rows.map((lead) => ({
+      ...lead,
+      assignedToName: peopleById.get(lead.assignedToUserId)?.name ?? "Unassigned",
+      assignedToEmail: peopleById.get(lead.assignedToUserId)?.email ?? "",
+      createdByName: peopleById.get(lead.createdByUserId)?.name ?? "",
+      activities: (activitiesByLead.get(lead.id) ?? []).map((activity) => ({
+        ...activity,
+        userName: peopleById.get(activity.userId)?.name ?? "Team member",
+      })),
+    })),
+  );
+}
+
+export async function POST(request: Request) {
+  const session = await getAccessUser();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  await ensureLeadManagementTables();
+  const body = await request.json().catch(() => ({}));
+  const isAdmin = session.role === "super_admin";
+
+  if (body.action === "activity") {
+    const leadId = Number(body.leadId);
+    if (!Number.isInteger(leadId) || leadId < 1)
+      return NextResponse.json({ error: "Choose a valid lead." }, { status: 400 });
+    const lead = await getScopedLead(leadId, session.id, isAdmin);
+    if (!lead)
+      return NextResponse.json({ error: "Lead not found or access denied." }, { status: 404 });
+    if (!isActivityType(body.activityType))
+      return NextResponse.json({ error: "Choose a valid activity type." }, { status: 400 });
+    const outcome = text(body.outcome, 160);
+    const note = text(body.note, 2000);
+    const nextFollowUpAt = parseDate(body.nextFollowUpAt);
+    if (nextFollowUpAt === undefined)
+      return NextResponse.json({ error: "Choose a valid follow-up date and time." }, { status: 400 });
+    if (body.status !== undefined && !isStatus(body.status))
+      return NextResponse.json({ error: "Choose a valid lead status." }, { status: 400 });
+
+    await db.transaction(async (transaction) => {
+      await transaction.insert(leadActivities).values({
+        leadId,
+        userId: session.id,
+        activityType: body.activityType,
+        outcome,
+        note,
+        nextFollowUpAt: nextFollowUpAt ?? null,
+      });
+      await transaction
+        .update(leads)
+        .set({
+          ...(body.status ? { status: body.status } : {}),
+          nextFollowUpAt: nextFollowUpAt ?? null,
+          lastContactedAt:
+            body.activityType === "call" || body.activityType === "whatsapp" || body.activityType === "email"
+              ? new Date()
+              : lead.lastContactedAt,
+          updatedAt: new Date(),
+        })
+        .where(eq(leads.id, leadId));
+    });
+    await recordAudit(session.id, "lead_activity_logged", leadId, `${body.activityType} activity logged.`);
+    return NextResponse.json({ success: true });
+  }
+
+  const contactName = text(body.contactName, 160);
+  const phone = text(body.phone, 50);
+  const email = text(body.email, 254);
+  const nextFollowUpAt = parseDate(body.nextFollowUpAt);
+  const assignedToUserId = isAdmin && text(body.assignedToUserId, 255)
+    ? text(body.assignedToUserId, 255)
+    : session.id;
+  if (!contactName || (!phone && !email))
+    return NextResponse.json({ error: "Contact name and a phone number or email are required." }, { status: 400 });
+  if (nextFollowUpAt === undefined)
+    return NextResponse.json({ error: "Choose a valid follow-up date and time." }, { status: 400 });
+  if (body.status !== undefined && !isStatus(body.status))
+    return NextResponse.json({ error: "Choose a valid lead status." }, { status: 400 });
+  if (body.priority !== undefined && !isPriority(body.priority))
+    return NextResponse.json({ error: "Choose a valid priority." }, { status: 400 });
+  if (!(await isActiveEmployee(assignedToUserId)))
+    return NextResponse.json({ error: "Assign the lead to an active employee." }, { status: 400 });
+
+  const [created] = await db
+    .insert(leads)
+    .values({
+      createdByUserId: session.id,
+      assignedToUserId,
+      contactName,
+      companyName: text(body.companyName, 160),
+      phone,
+      email,
+      city: text(body.city, 120),
+      source: text(body.source, 80) || "Other",
+      status: isStatus(body.status) ? body.status : "new",
+      priority: isPriority(body.priority) ? body.priority : "medium",
+      notes: text(body.notes, 4000),
+      nextFollowUpAt: nextFollowUpAt ?? null,
+    })
+    .returning();
+  await recordAudit(session.id, "lead_created", created.id, `Lead created for ${contactName}.`);
+  return NextResponse.json(created, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  const session = await getAccessUser();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  await ensureLeadManagementTables();
+  const body = await request.json().catch(() => ({}));
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id < 1)
+    return NextResponse.json({ error: "Choose a valid lead." }, { status: 400 });
+  const isAdmin = session.role === "super_admin";
+  const current = await getScopedLead(id, session.id, isAdmin);
+  if (!current)
+    return NextResponse.json({ error: "Lead not found or access denied." }, { status: 404 });
+  if (body.status !== undefined && !isStatus(body.status))
+    return NextResponse.json({ error: "Choose a valid lead status." }, { status: 400 });
+  if (body.priority !== undefined && !isPriority(body.priority))
+    return NextResponse.json({ error: "Choose a valid priority." }, { status: 400 });
+  const nextFollowUpAt = parseDate(body.nextFollowUpAt);
+  if (nextFollowUpAt === undefined)
+    return NextResponse.json({ error: "Choose a valid follow-up date and time." }, { status: 400 });
+  const requestedAssignee = text(body.assignedToUserId, 255);
+  if (requestedAssignee && requestedAssignee !== current.assignedToUserId) {
+    if (!isAdmin)
+      return NextResponse.json({ error: "Only super admins can reassign leads." }, { status: 403 });
+    if (!(await isActiveEmployee(requestedAssignee)))
+      return NextResponse.json({ error: "Assign the lead to an active employee." }, { status: 400 });
+  }
+
+  const [updated] = await db
+    .update(leads)
+    .set({
+      ...(body.contactName !== undefined ? { contactName: text(body.contactName, 160) } : {}),
+      ...(body.companyName !== undefined ? { companyName: text(body.companyName, 160) } : {}),
+      ...(body.phone !== undefined ? { phone: text(body.phone, 50) } : {}),
+      ...(body.email !== undefined ? { email: text(body.email, 254) } : {}),
+      ...(body.city !== undefined ? { city: text(body.city, 120) } : {}),
+      ...(body.source !== undefined ? { source: text(body.source, 80) || "Other" } : {}),
+      ...(body.notes !== undefined ? { notes: text(body.notes, 4000) } : {}),
+      ...(isStatus(body.status) ? { status: body.status } : {}),
+      ...(isPriority(body.priority) ? { priority: body.priority } : {}),
+      ...(nextFollowUpAt !== undefined ? { nextFollowUpAt } : {}),
+      ...(requestedAssignee && isAdmin ? { assignedToUserId: requestedAssignee } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(leads.id, id))
+    .returning();
+  await recordAudit(session.id, "lead_updated", id, "Lead details updated.");
+  return NextResponse.json(updated);
+}
+
+export async function DELETE(request: Request) {
+  const session = await getAccessUser();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role !== "super_admin")
+    return NextResponse.json({ error: "Only super admins can delete leads." }, { status: 403 });
+  await ensureLeadManagementTables();
+  const body = await request.json().catch(() => ({}));
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id < 1)
+    return NextResponse.json({ error: "Choose a valid lead." }, { status: 400 });
+  const [deleted] = await db.delete(leads).where(eq(leads.id, id)).returning();
+  if (!deleted)
+    return NextResponse.json({ error: "Lead not found." }, { status: 404 });
+  await recordAudit(session.id, "lead_deleted", id, `Deleted lead for ${deleted.contactName}.`);
+  return NextResponse.json({ success: true });
+}
