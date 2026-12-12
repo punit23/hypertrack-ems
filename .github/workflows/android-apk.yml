@@ -6,6 +6,7 @@ on:
     branches:
       - main
     paths:
+      - '.github/workflows/android-apk.yml'
       - 'android/**'
       - 'android-web/**'
       - 'capacitor.config.ts'
@@ -13,8 +14,12 @@ on:
       - 'pnpm-lock.yaml'
       - 'scripts/build-android-apk.mjs'
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip-apk-ci]')
     runs-on: ubuntu-latest
 
     steps:
@@ -51,3 +56,13 @@ jobs:
           name: FrontCrewEMS-debug-apk
           path: public/downloads/FrontCrewEMS.apk
           if-no-files-found: error
+
+      - name: Commit updated APK to public/downloads
+        run: |
+          if [ -n "$(git status --porcelain public/downloads/FrontCrewEMS.apk)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add public/downloads/FrontCrewEMS.apk
+            git commit -m "Build FrontCrewEMS.apk [skip-apk-ci]"
+            git push
+          fi
