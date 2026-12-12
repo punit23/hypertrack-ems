@@ -39,9 +39,9 @@ export default function SignInPage() {
       <form onSubmit={submit} className="flex w-full max-w-md flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:gap-6 sm:p-8">
         <div className="flex flex-col items-center text-center">
           <img
-            src="/hypertrack-logo.png"
-            alt="HyperTrack — Always there"
-            className="h-14 w-auto object-contain sm:h-24"
+            src="/frontcrewtrack-logo.png"
+            alt="FrontCrew — Always there"
+            className="h-12 w-auto max-w-full object-contain sm:h-16"
           />
           <h1 className="mt-2 text-2xl font-bold text-slate-900 sm:mt-4 sm:text-3xl">Welcome back</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to mark attendance and view your history.</p>
@@ -61,7 +61,7 @@ export default function SignInPage() {
           {status === 'signing-in' ? 'Signing you in…' : status === 'redirecting' ? 'Success — loading workspace…' : 'Sign in'}
         </button>
         {isSubmitting && <p role="status" aria-live="polite" className="-mt-3 text-center text-xs font-medium text-slate-500">{status === 'signing-in' ? 'Verifying your account securely…' : 'Your session is ready. Redirecting shortly…'}</p>}
-        <a href="/downloads/HyperTrackEMS.apk" download="HyperTrack EMS.apk" className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-center font-bold text-blue-700 transition hover:bg-blue-100">
+        <a href="/downloads/FrontCrewTrack.apk" download="FrontCrewTrack.apk" className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-center font-bold text-blue-700 transition hover:bg-blue-100">
           Download the Android app
         </a>
         <p className="-mt-4 text-center text-xs text-slate-500">For Android 7.0 and newer</p>

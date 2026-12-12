@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "android:sync": "cap sync android",
-    "android:apk": "pnpm run android:sync && cd android && bash ./gradlew assembleDebug"
+    "android:apk": "node scripts/build-android-apk.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

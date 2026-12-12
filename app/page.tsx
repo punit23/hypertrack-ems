@@ -208,10 +208,10 @@ async function getAttendancePosition() {
 function locationPermissionNotice(error: unknown) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (message.includes("denied") || message.includes("permission"))
-    return "Location permission is required to check in and out. Allow HyperTrack EMS or your browser to use precise location. If access was blocked, enable it in your device or browser settings and try again.";
+    return "Location permission is required to check in and out. Allow FrontCrewTrack or your browser to use precise location. If access was blocked, enable it in your device or browser settings and try again.";
   if (message.includes("unavailable") || message.includes("disabled"))
     return "Your device location is turned off or unavailable. Turn on Location Services and try again.";
-  return "We could not get your current location. Turn on Location Services, allow precise location for HyperTrack EMS or your browser, and try again.";
+  return "We could not get your current location. Turn on Location Services, allow precise location for FrontCrewTrack or your browser, and try again.";
 }
 
 export default function Page() {
@@ -660,12 +660,12 @@ export default function Page() {
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[234px] flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="flex h-[76px] shrink-0 items-center gap-3 border-b border-slate-100 px-5">
           <img
-            src="/hypertrack-mark.png"
-            alt="HyperTrack"
+            src="/frontcrewtrack-mark.png"
+            alt="FrontCrewTrack"
             className="size-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
           />
           <div>
-            <p className="text-lg font-bold leading-tight">HyperTrack EMS</p>
+            <p className="text-lg font-bold leading-tight">FrontCrewTrack</p>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
               Workspace intelligence
             </p>
@@ -745,12 +745,12 @@ export default function Page() {
             <div className="flex h-[76px] items-center justify-between border-b border-slate-100 px-5">
               <div className="flex items-center gap-3">
                 <img
-                  src="/hypertrack-mark.png"
-                  alt="HyperTrack"
+                  src="/frontcrewtrack-mark.png"
+                  alt="FrontCrewTrack"
                   className="size-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
                 />
                 <div>
-                  <p className="text-lg font-bold leading-tight">HyperTrack EMS</p>
+                  <p className="text-lg font-bold leading-tight">FrontCrewTrack</p>
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
                     Workspace intelligence
                   </p>
@@ -846,7 +846,7 @@ export default function Page() {
             <Menu aria-hidden="true" className="size-5" />
           </button>
           <img
-            src="/hypertrack-mark.png"
+            src="/frontcrewtrack-mark.png"
             alt=""
             aria-hidden="true"
             className="size-7 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5 sm:hidden"
@@ -1716,7 +1716,7 @@ function AdminContent({
   return (
     <Panel
       title="Settings"
-      description="Workspace controls for your HyperTrack EMS organization."
+      description="Workspace controls for your FrontCrewTrack organization."
     >
       <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4">
         <div>

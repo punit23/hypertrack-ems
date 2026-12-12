@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     const latitude = body.latitude
     const longitude = body.longitude
     if (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      return NextResponse.json({ error: 'Location access is required to check in or out. Enable device location and allow HyperTrack EMS or your browser to share your precise location, then try again.' }, { status: 400 })
+      return NextResponse.json({ error: 'Location access is required to check in or out. Enable device location and allow FrontCrewTrack or your browser to share your precise location, then try again.' }, { status: 400 })
     }
 
     const assignedOffices = await db.select().from(offices).where(and(eq(offices.name, employee.office), eq(offices.status, 'Active')))

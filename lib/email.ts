@@ -1,6 +1,6 @@
 const RESEND_API_URL = 'https://api.resend.com/emails'
-const FROM = process.env.RESEND_FROM ?? 'HyperTrack EMS <onboarding@resend.dev>'
-const APP_NAME = 'HyperTrack EMS'
+const FROM = process.env.RESEND_FROM ?? 'FrontCrewTrack <onboarding@resend.dev>'
+const APP_NAME = 'FrontCrewTrack'
 
 /** Send transactional mail with Resend. Set RESEND_API_KEY and RESEND_FROM. */
 export async function sendEmail(to: string, subject: string, html: string): Promise<void> {

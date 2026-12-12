@@ -39,7 +39,7 @@ export async function registerFirebaseWebPush(): Promise<string | null> {
   if (!foregroundMessageListenerInstalled) {
     foregroundMessageListenerInstalled = true
     onMessage(messaging, (payload) => {
-      const title = payload.notification?.title ?? 'HyperTrack EMS'
+      const title = payload.notification?.title ?? 'FrontCrewTrack'
       const body = payload.notification?.body ?? ''
       const url = payload.data?.url ?? '/'
       registration.showNotification(title, {
