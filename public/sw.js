@@ -24,13 +24,16 @@ self.addEventListener('notificationclick', (event) => {
 self.importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js')
 self.importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js')
 
-firebase.initializeApp({
-  apiKey: 'AIzaSyB022toISbmRbh7US248Goyegb5uAdj9Z0',
-  authDomain: 'hypertrack-ems.firebaseapp.com',
-  projectId: 'hypertrack-ems',
-  storageBucket: 'hypertrack-ems.firebasestorage.app',
-  messagingSenderId: '612716976559',
-  appId: '1:612716976559:web:60adef3bd8daaf56c8375a',
-})
+const firebaseWebConfig = {
+  apiKey: 'AIzaSyB0UglgHBCcEIQZII2u09pw7p2hvbV0mdU',
+  authDomain: 'frontcrewems.firebaseapp.com',
+  projectId: 'frontcrewems',
+  storageBucket: 'frontcrewems.firebasestorage.app',
+  messagingSenderId: '974022227854',
+  appId: '1:974022227854:web:86f31d4bf40db47f2156df',
+}
 
-firebase.messaging()
+if (!firebaseWebConfig.apiKey.startsWith('REPLACE_WITH_') && !firebaseWebConfig.appId.startsWith('REPLACE_WITH_')) {
+  firebase.initializeApp(firebaseWebConfig)
+  firebase.messaging()
+}

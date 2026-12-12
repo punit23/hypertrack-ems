@@ -48,7 +48,9 @@ export async function sendPushToUser(userId: string, message: PushMessage): Prom
 
   const invalidTokens = result.responses.flatMap((response, index) => {
     const code = response.error?.code
-    return code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token'
+    return code === 'messaging/registration-token-not-registered' ||
+      code === 'messaging/invalid-registration-token' ||
+      code === 'messaging/mismatched-credential'
       ? [tokens[index]]
       : []
   })

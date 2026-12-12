@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth'
 import { pool } from '@/lib/db'
 
-const customProductionUrl = 'https://hypertrack-ems.vercel.app'
+const customProductionUrl = 'https://frontcrewems.vercel.app'
 
 function createAuth() {
   const secret = process.env.BETTER_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim()

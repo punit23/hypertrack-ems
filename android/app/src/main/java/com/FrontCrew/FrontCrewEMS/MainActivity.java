@@ -1,4 +1,4 @@
-package com.geoattend.app;
+package com.FrontCrew.FrontCrewEMS;
 
 import com.getcapacitor.BridgeActivity;
 

@@ -1,13 +1,13 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.geoattend.app',
+  appId: 'com.FrontCrew.FrontCrewEMS',
   appName: 'FrontCrewEMS',
   webDir: 'android-web',
   server: {
-    url: 'https://hypertrack-ems.vercel.app',
+    url: 'https://frontcrewems.vercel.app',
     cleartext: false,
-    allowNavigation: ['hypertrack-ems.vercel.app'],
+    allowNavigation: ['frontcrewems.vercel.app'],
   },
   plugins: {
     LocalNotifications: {
