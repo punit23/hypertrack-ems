@@ -1611,12 +1611,34 @@ function AuditModule() {
     }>
   >([]);
   const [loading, setLoading] = useState(true);
+  const [clearing, setClearing] = useState(false);
+  const [auditNotice, setAuditNotice] = useState("");
   useEffect(() => {
     fetch("/api/audit", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : []))
       .then(setLogs)
       .finally(() => setLoading(false));
   }, []);
+  async function clearAllLogs() {
+    if (!logs.length || clearing) return;
+    if (!window.confirm("Delete all audit logs? This cannot be undone.")) return;
+    setClearing(true);
+    setAuditNotice("");
+    try {
+      const response = await fetch("/api/audit", { method: "DELETE" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setAuditNotice(result.error ?? "Unable to delete audit logs.");
+        return;
+      }
+      setLogs([]);
+      setAuditNotice("All audit logs deleted.");
+    } catch {
+      setAuditNotice("Unable to delete audit logs. Check your connection and try again.");
+    } finally {
+      setClearing(false);
+    }
+  }
   function exportCsv() {
     const csv = [
       ["Date", "Action", "Entity", "Entity ID", "Details"],
@@ -1646,18 +1668,34 @@ function AuditModule() {
       title="Audit logs"
       description="A database-backed history of administrative and workspace activity."
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500">
           {loading ? "Loading activity…" : `${logs.length} recorded events`}
         </p>
-        <button
-          onClick={exportCsv}
-          disabled={!logs.length}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
-        >
-          Export CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={clearAllLogs}
+            disabled={!logs.length || clearing}
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {clearing ? "Deleting…" : "Delete all"}
+          </button>
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!logs.length}
+            className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+          >
+            Export CSV
+          </button>
+        </div>
       </div>
+      {auditNotice && (
+        <p role="status" className="mt-3 rounded-xl bg-blue-50 px-4 py-2.5 text-xs font-semibold text-blue-800">
+          {auditNotice}
+        </p>
+      )}
       <div className="mt-5 divide-y divide-slate-100">
         {logs.map((log) => (
           <article

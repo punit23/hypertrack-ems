@@ -28,3 +28,11 @@ export async function POST(request: Request) {
     return NextResponse.json(row, { status: 201 })
   } catch { return NextResponse.json({ error: 'Unable to create audit log.' }, { status: 400 }) }
 }
+
+export async function DELETE() {
+  const session = await getAccessUser()
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (session.role !== 'super_admin') return NextResponse.json({ error: 'Only super admins can clear audit logs.' }, { status: 403 })
+  await db.delete(auditLogs)
+  return NextResponse.json({ success: true })
+}

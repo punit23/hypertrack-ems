@@ -5,6 +5,8 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock3,
+  FileSpreadsheet,
+  FileText,
   Mail,
   MessageCircle,
   Pencil,
@@ -139,6 +141,7 @@ export function LeadManagement({
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState<"xlsx" | "pdf" | null>(null);
   const [updatingLeadId, setUpdatingLeadId] = useState<number | null>(null);
   const [permission, setPermission] = useState<NotificationPermissionState>("default");
   const [notice, setNotice] = useState("");
@@ -421,6 +424,7 @@ export function LeadManagement({
   }
 
   async function remove(lead: Lead) {
+    if (!isAdmin) return;
     if (!window.confirm(`Delete the lead for ${lead.contactName}? This cannot be undone.`)) return;
     setBusy(true);
     try {
@@ -439,6 +443,34 @@ export function LeadManagement({
       setNotice("Unable to delete lead. Check your connection and try again.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function exportLeads(format: "xlsx" | "pdf") {
+    if (!isAdmin || exporting) return;
+    setExporting(format);
+    setNotice("");
+    try {
+      const response = await fetch(`/api/leads/export?format=${format}`, { cache: "no-store" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        setNotice(result.error ?? `Unable to export leads as ${format.toUpperCase()}.`);
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `frontcrewtrack-leads-${new Date().toISOString().slice(0, 10)}.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Exported all leads and activities as ${format === "xlsx" ? "Excel (.xlsx)" : "PDF"}.`);
+    } catch {
+      setNotice("Unable to export leads. Check your connection and try again.");
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -474,6 +506,28 @@ export function LeadManagement({
               <Clock3 className="size-4" /> Enable call alerts
             </button>
           ) : null}
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => exportLeads("xlsx")}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <FileSpreadsheet className="size-4" />
+                {exporting === "xlsx" ? "Exporting…" : "Export Excel"}
+              </button>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => exportLeads("pdf")}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <FileText className="size-4" />
+                {exporting === "pdf" ? "Exporting…" : "Export PDF"}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={openCreate}
