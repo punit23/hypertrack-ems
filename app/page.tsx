@@ -36,10 +36,13 @@ import {
   type EmployeeAttendanceRecord,
 } from "@/components/employee-attendance-panel";
 import {
+  getAttendanceNotificationPermission,
   requestAttendanceNotificationPermission,
   syncAttendanceReminders,
   type ReminderStatus,
 } from "@/lib/attendance-notifications";
+import { syncLeadReminders } from "@/lib/lead-notifications";
+import { syncPushRegistrationIfPermitted } from "@/lib/push-client";
 import {
   DEFAULT_WORK_END_TIME,
   DEFAULT_WORK_START_TIME,
@@ -272,8 +275,18 @@ export default function Page() {
     load();
     if (new URLSearchParams(window.location.search).get("module") === "leads")
       setModule("leads");
+    const onNavigate = (event: Event) => {
+      const target = (event as CustomEvent<{ module?: string }>).detail?.module;
+      if (target && modules.some((item) => item.id === target)) {
+        setModule(target as Module);
+      }
+    };
+    window.addEventListener("frontcrew:navigate", onNavigate);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.removeEventListener("frontcrew:navigate", onNavigate);
+      window.clearInterval(timer);
+    };
   }, []);
   useEffect(() => {
     if (isAdmin) {
@@ -293,6 +306,37 @@ export default function Page() {
   const employeeWorkEnd = employeeProfile?.workEndTime ?? DEFAULT_WORK_END_TIME;
   const hasCheckedInToday = Boolean(currentShift);
   const hasCheckedOutToday = Boolean(currentShift?.checkOutAt);
+
+  useEffect(() => {
+    if (!data) return;
+    void syncPushRegistrationIfPermitted();
+
+    let activeEffect = true;
+    const syncLeadAlerts = async () => {
+      try {
+        const perm = await getAttendanceNotificationPermission();
+        if (perm !== "granted") return;
+        const response = await fetch("/api/leads", { cache: "no-store" });
+        if (!response.ok || !activeEffect) return;
+        const leadRows = await response.json().catch(() => []);
+        if (Array.isArray(leadRows) && activeEffect) {
+          const ownLeads = isAdmin && data.user.id
+            ? leadRows.filter((lead) => lead.assignedToUserId === data.user.id)
+            : leadRows;
+          await syncLeadReminders(ownLeads);
+        }
+      } catch {
+        // Ignore transient network failures during background reminder sync.
+      }
+    };
+
+    void syncLeadAlerts();
+    const leadTimer = window.setInterval(syncLeadAlerts, 60_000);
+    return () => {
+      activeEffect = false;
+      window.clearInterval(leadTimer);
+    };
+  }, [data]);
 
   useEffect(() => {
     if (!data || isAdmin || !employeeProfile) return;
@@ -431,6 +475,66 @@ export default function Page() {
       );
     await load();
     setBusy(false);
+    return response.ok;
+  }
+  async function adminSaveShift(payload: {
+    employeeId: number;
+    date: string;
+    checkInTime: string;
+    checkOutTime?: string | null;
+  }) {
+    setBusy(true);
+    try {
+      const checkInAt = new Date(`${payload.date}T${payload.checkInTime}:00`);
+      const checkOutAt = payload.checkOutTime
+        ? new Date(`${payload.date}T${payload.checkOutTime}:00`)
+        : null;
+      const response = await fetch("/api/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "admin_mark",
+          employeeId: payload.employeeId,
+          date: payload.date,
+          checkInTime: payload.checkInTime,
+          checkOutTime: payload.checkOutTime ?? null,
+          checkInTimestamp: !Number.isNaN(checkInAt.getTime())
+            ? checkInAt.toISOString()
+            : undefined,
+          checkOutTimestamp:
+            checkOutAt && !Number.isNaN(checkOutAt.getTime())
+              ? checkOutAt.toISOString()
+              : undefined,
+          timezoneOffsetMinutes: !Number.isNaN(checkInAt.getTime())
+            ? checkInAt.getTimezoneOffset()
+            : new Date().getTimezoneOffset(),
+          currentTimezoneOffsetMinutes: new Date().getTimezoneOffset(),
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = result.error ?? "Unable to update attendance.";
+        setNotice(message);
+        return { ok: false, error: message };
+      }
+      setNotice(
+        `Attendance saved for ${payload.date} (${payload.checkInTime}${payload.checkOutTime ? ` – ${payload.checkOutTime}` : " · open shift"}).`,
+      );
+      recordAudit(
+        "admin_attendance_mark",
+        "attendance",
+        payload.employeeId,
+        `Super admin marked shift on ${payload.date} (${payload.checkInTime}${payload.checkOutTime ? ` - ${payload.checkOutTime}` : " open"}) on behalf of employee.`,
+      );
+      await load();
+      return { ok: true };
+    } catch {
+      const message = "Unable to update attendance. Check your connection and try again.";
+      setNotice(message);
+      return { ok: false, error: message };
+    } finally {
+      setBusy(false);
+    }
   }
   async function saveEmployee(
     payload: Record<string, unknown>,
@@ -1002,6 +1106,7 @@ export default function Page() {
               busy={busy}
               onSaveProfile={saveProfile}
               onAdminMark={adminMark}
+              onAdminSaveShift={adminSaveShift}
               onUpdateEmployee={(payload) => saveEmployee(payload, "PATCH")}
               onDeleteEmployee={deleteEmployee}
             />
@@ -1615,6 +1720,7 @@ function AdminContent({
   busy,
   onSaveProfile,
   onAdminMark,
+  onAdminSaveShift,
   onUpdateEmployee,
   onDeleteEmployee,
 }: {
@@ -1641,7 +1747,13 @@ function AdminContent({
     action: "checkin" | "checkout",
     date?: string,
     time?: string,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  onAdminSaveShift: (payload: {
+    employeeId: number;
+    date: string;
+    checkInTime: string;
+    checkOutTime?: string | null;
+  }) => Promise<{ ok: boolean; error?: string }>;
   onUpdateEmployee: (payload: Record<string, unknown>) => Promise<boolean>;
   onDeleteEmployee: (employee: Employee) => Promise<void>;
 }) {
@@ -1689,7 +1801,9 @@ function AdminContent({
           records={attendance}
           employees={employees}
           names={names}
+          notice={notice}
           onMark={onAdminMark}
+          onAdminSaveShift={onAdminSaveShift}
         />
       </>
     );

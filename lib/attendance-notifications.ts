@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { formatDateKey, isWorkingDayKey } from '@/lib/holidays'
 import { buildLocalDateTime, DEFAULT_WORK_END_TIME, DEFAULT_WORK_START_TIME, formatWorkTime12h } from '@/lib/work-schedule'
-import { registerPushDevice } from '@/lib/push-client'
+import { ensureAndroidNotificationChannels, registerPushDevice } from '@/lib/push-client'
 
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported'
 
@@ -52,15 +52,7 @@ async function ensureServiceWorkerRegistration(): Promise<ServiceWorkerRegistrat
 }
 
 async function ensureNativeChannel() {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return
-  await LocalNotifications.createChannel({
-    id: CHANNEL_ID,
-    name: 'Attendance reminders',
-    description: 'Check-in and check-out reminders for your scheduled shift.',
-    importance: 4,
-    visibility: 1,
-    vibration: true,
-  }).catch(() => undefined)
+  await ensureAndroidNotificationChannels()
 }
 
 /** Read current notification permission across web and native Capacitor apps. */
@@ -170,6 +162,7 @@ async function syncNativeReminders(params: {
           title: isToday && startAt.getTime() <= params.now.getTime() ? 'Missed check-in reminder' : 'Check-in reminder',
           body: `Your shift starts at ${formatWorkTime12h(params.workStartTime)}. Please mark your check-in in FrontCrewTrack.`,
           channelId: CHANNEL_ID,
+          extra: { url: '/?module=attendance' },
           schedule: { at: fireAt, allowWhileIdle: true },
         })
       }
@@ -189,6 +182,7 @@ async function syncNativeReminders(params: {
           title: isToday && endAt.getTime() <= params.now.getTime() ? 'Missed check-out reminder' : 'Check-out reminder',
           body: `Your shift ends at ${formatWorkTime12h(params.workEndTime)}. Remember to mark your check-out in FrontCrewTrack.`,
           channelId: CHANNEL_ID,
+          extra: { url: '/?module=attendance' },
           schedule: { at: fireAt, allowWhileIdle: true },
         })
       }

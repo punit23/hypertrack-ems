@@ -16,7 +16,12 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { requestAttendanceNotificationPermission } from "@/lib/attendance-notifications";
+import {
+  getAttendanceNotificationPermission,
+  requestAttendanceNotificationPermission,
+  type NotificationPermissionState,
+} from "@/lib/attendance-notifications";
+import { syncLeadReminders } from "@/lib/lead-notifications";
 
 type TeamMember = { userId: string; name?: string | null; email?: string | null; status: string };
 type LeadStatus = "new" | "contacted" | "qualified" | "proposal" | "won" | "lost";
@@ -135,6 +140,7 @@ export function LeadManagement({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [updatingLeadId, setUpdatingLeadId] = useState<number | null>(null);
+  const [permission, setPermission] = useState<NotificationPermissionState>("default");
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
   const [activityError, setActivityError] = useState("");
@@ -171,6 +177,11 @@ export function LeadManagement({
       const next = Array.isArray(result) ? result : [];
       setLeads(next);
       setSelected((current) => next.find((lead) => lead.id === current?.id) ?? null);
+      const ownLeads = isAdmin && currentUserId
+        ? next.filter((lead) => lead.assignedToUserId === currentUserId)
+        : next;
+      const currentPermission = await syncLeadReminders(ownLeads);
+      setPermission(currentPermission);
     } catch {
       setNotice("Unable to load leads. Check your connection and try again.");
     } finally {
@@ -179,14 +190,22 @@ export function LeadManagement({
   }
   useEffect(() => {
     load();
+    getAttendanceNotificationPermission().then(setPermission);
   }, []);
 
   async function enableCallAlerts() {
-    const permission = await requestAttendanceNotificationPermission();
+    const nextPermission = await requestAttendanceNotificationPermission();
+    setPermission(nextPermission);
+    if (nextPermission === "granted") {
+      const ownLeads = isAdmin && currentUserId
+        ? leads.filter((lead) => lead.assignedToUserId === currentUserId)
+        : leads;
+      await syncLeadReminders(ownLeads);
+    }
     setNotice(
-      permission === "granted"
-        ? "Call reminders are enabled on this device."
-        : permission === "denied"
+      nextPermission === "granted"
+        ? "Call & lead push notifications are enabled on this device."
+        : nextPermission === "denied"
           ? "Notifications are blocked. Enable them in your browser or device settings."
           : "Notification permission was not granted.",
     );
@@ -304,7 +323,15 @@ export function LeadManagement({
         setFormError(result.error ?? "Unable to save lead.");
         return;
       }
-      setNotice(editing ? "Lead updated." : "Lead added and assigned.");
+      setNotice(
+        editing
+          ? result.notified
+            ? "Lead updated — push notification sent."
+            : "Lead updated."
+          : result.notified
+            ? "Lead added and assigned — push notification sent."
+            : "Lead added and assigned.",
+      );
       closeForm();
       await load();
     } catch {
@@ -429,14 +456,24 @@ export function LeadManagement({
               : "Work your assigned leads and keep every follow-up on track."}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={enableCallAlerts}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <Clock3 className="size-4" /> Enable call alerts
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {permission === "granted" ? (
+            <span className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-700">
+              <CheckCircle2 className="size-4" /> Call alerts active
+            </span>
+          ) : permission === "denied" ? (
+            <span className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-500">
+              Alerts blocked in settings
+            </span>
+          ) : permission !== "unsupported" ? (
+            <button
+              type="button"
+              onClick={enableCallAlerts}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Clock3 className="size-4" /> Enable call alerts
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={openCreate}

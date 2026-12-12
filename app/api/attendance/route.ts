@@ -50,9 +50,10 @@ export async function POST(request: Request) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = await request.json().catch(() => ({}))
-  const action = body.action as 'checkin' | 'checkout' | 'pause' | 'resume' | undefined
+  const action = body.action as 'checkin' | 'checkout' | 'pause' | 'resume' | 'admin_mark' | undefined
   const isAdmin = session.role === 'super_admin'
-  if (!['checkin', 'checkout', 'pause', 'resume'].includes(action ?? '')) return NextResponse.json({ error: 'Choose a valid attendance action' }, { status: 400 })
+  if (!['checkin', 'checkout', 'pause', 'resume', 'admin_mark'].includes(action ?? '')) return NextResponse.json({ error: 'Choose a valid attendance action' }, { status: 400 })
+  if (action === 'admin_mark' && !isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const employeeId = Number(body.employeeId)
   if (!Number.isInteger(employeeId)) return NextResponse.json({ error: 'Employee is required' }, { status: 400 })
 
@@ -97,15 +98,68 @@ export async function POST(request: Request) {
   const requestedTime = isAdmin ? (typeof body.time === 'string' ? body.time : action === 'checkout' ? '19:00' : '10:00') : new Date().toTimeString().slice(0, 5)
   const timezoneOffsetMinutes = isAdmin && Number.isInteger(body.timezoneOffsetMinutes) ? body.timezoneOffsetMinutes as number : new Date().getTimezoneOffset()
   const currentTimezoneOffsetMinutes = isAdmin && Number.isInteger(body.currentTimezoneOffsetMinutes) ? body.currentTimezoneOffsetMinutes as number : timezoneOffsetMinutes
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDateKey) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(requestedTime)) return NextResponse.json({ error: 'A valid attendance date and time are required' }, { status: 400 })
   if (isAdmin && [timezoneOffsetMinutes, currentTimezoneOffsetMinutes].some((offset) => !Number.isInteger(offset) || Math.abs(offset) > 840)) return NextResponse.json({ error: 'A valid timezone is required' }, { status: 400 })
+  const todayKey = isAdmin ? localDateKeyAtOffset(new Date(), currentTimezoneOffsetMinutes) : localDateKey(new Date())
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDateKey)) return NextResponse.json({ error: 'A valid attendance date is required' }, { status: 400 })
+  if (!isAdmin && requestedDateKey !== todayKey) return NextResponse.json({ error: 'Employees can only mark attendance for today' }, { status: 403 })
+  if (isAdmin && requestedDateKey > todayKey) return NextResponse.json({ error: 'Attendance cannot be recorded for a future date' }, { status: 400 })
+  const target = existing.find((entry) => isAdmin ? localDateKeyAtOffset(new Date(entry.checkInAt), timezoneOffsetMinutes) === requestedDateKey : localDateKey(new Date(entry.checkInAt)) === requestedDateKey)
+
+  if (action === 'admin_mark') {
+    const checkInTime = typeof body.checkInTime === 'string' ? body.checkInTime : ''
+    const checkOutTime = typeof body.checkOutTime === 'string' && body.checkOutTime.trim() ? body.checkOutTime.trim() : null
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(checkInTime)) return NextResponse.json({ error: 'A valid check-in time is required' }, { status: 400 })
+    if (checkOutTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(checkOutTime)) return NextResponse.json({ error: 'A valid check-out time is required' }, { status: 400 })
+
+    const checkInAt = typeof body.checkInTimestamp === 'string' ? new Date(body.checkInTimestamp) : new Date(`${requestedDateKey}T${checkInTime}:00`)
+    if (Number.isNaN(checkInAt.getTime()) || localDateKeyAtOffset(checkInAt, timezoneOffsetMinutes) !== requestedDateKey) {
+      return NextResponse.json({ error: 'A valid check-in date and time are required' }, { status: 400 })
+    }
+    if (checkInAt.getTime() > Date.now()) return NextResponse.json({ error: 'Check-in cannot be recorded in the future' }, { status: 400 })
+
+    let checkOutAt: Date | null = null
+    if (checkOutTime) {
+      checkOutAt = typeof body.checkOutTimestamp === 'string' ? new Date(body.checkOutTimestamp) : new Date(`${requestedDateKey}T${checkOutTime}:00`)
+      if (Number.isNaN(checkOutAt.getTime()) || localDateKeyAtOffset(checkOutAt, timezoneOffsetMinutes) !== requestedDateKey) {
+        return NextResponse.json({ error: 'A valid check-out date and time are required' }, { status: 400 })
+      }
+      if (checkOutAt.getTime() < checkInAt.getTime()) return NextResponse.json({ error: 'Check-out must be after check-in' }, { status: 400 })
+      if (checkOutAt.getTime() > Date.now()) return NextResponse.json({ error: 'Check-out cannot be recorded in the future' }, { status: 400 })
+    }
+
+    if (target) {
+      const [updated] = await db
+        .update(attendance)
+        .set({
+          checkInAt,
+          checkOutAt,
+          ...(checkOutAt ? { pausedAt: null } : {}),
+          verificationStatus: 'Admin recorded',
+          status: requestedDateKey !== todayKey ? 'Backdated' : 'On time',
+        })
+        .where(eq(attendance.id, target.id))
+        .returning()
+      return NextResponse.json(updated)
+    }
+
+    const [created] = await db
+      .insert(attendance)
+      .values({
+        userId: employee.userId,
+        employeeId: employee.id,
+        checkInAt,
+        checkOutAt,
+        verificationStatus: 'Admin recorded',
+        status: requestedDateKey !== todayKey ? 'Backdated' : 'On time',
+      })
+      .returning()
+    return NextResponse.json(created, { status: 201 })
+  }
+
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(requestedTime)) return NextResponse.json({ error: 'A valid attendance date and time are required' }, { status: 400 })
   const requestedDate = isAdmin && typeof body.timestamp === 'string' ? new Date(body.timestamp) : new Date(`${requestedDateKey}T${requestedTime}:00`)
   const actualDateKey = isAdmin ? localDateKeyAtOffset(requestedDate, timezoneOffsetMinutes) : localDateKey(requestedDate)
   if (Number.isNaN(requestedDate.getTime()) || actualDateKey !== requestedDateKey) return NextResponse.json({ error: 'A valid attendance date is required' }, { status: 400 })
-  const todayKey = isAdmin ? localDateKeyAtOffset(new Date(), currentTimezoneOffsetMinutes) : localDateKey(new Date())
-  if (!isAdmin && requestedDateKey !== todayKey) return NextResponse.json({ error: 'Employees can only mark attendance for today' }, { status: 403 })
-  if (isAdmin && requestedDateKey > todayKey) return NextResponse.json({ error: 'Attendance cannot be recorded for a future date' }, { status: 400 })
-  const target = existing.find((entry) => isAdmin ? localDateKeyAtOffset(new Date(entry.checkInAt), timezoneOffsetMinutes) === requestedDateKey : new Date(entry.checkInAt).toDateString() === requestedDate.toDateString())
 
   if (action === 'checkout') {
     if (!target) return NextResponse.json({ error: 'Check in first' }, { status: 400 })
@@ -134,6 +188,6 @@ export async function POST(request: Request) {
   }
 
   if (target) return NextResponse.json(target)
-  const [created] = await db.insert(attendance).values({ userId: employee.userId, employeeId: employee.id, checkInAt: requestedDate, latitude: body.latitude?.toString(), longitude: body.longitude?.toString(), verificationStatus: isAdmin && requestedDateKey !== todayKey ? 'Admin recorded' : 'Verified', status: isAdmin && requestedDateKey !== todayKey ? 'Backdated' : 'On time' }).returning()
+  const [created] = await db.insert(attendance).values({ userId: employee.userId, employeeId: employee.id, checkInAt: requestedDate, latitude: body.latitude?.toString(), longitude: body.longitude?.toString(), verificationStatus: isAdmin ? 'Admin recorded' : 'Verified', status: isAdmin && requestedDateKey !== todayKey ? 'Backdated' : 'On time' }).returning()
   return NextResponse.json(created, { status: 201 })
 }

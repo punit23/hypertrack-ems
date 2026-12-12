@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getAccessUser } from "@/lib/access";
 import { db, ensureLeadManagementTables } from "@/lib/db";
 import { auditLogs, employees, leadActivities, leads, user } from "@/lib/db/schema";
+import { sendPushToUser } from "@/lib/push";
 
 const statuses = ["new", "contacted", "qualified", "proposal", "won", "lost"] as const;
 const priorities = ["low", "medium", "high"] as const;
@@ -62,6 +63,35 @@ async function isValidAssignee(userId: string) {
     .from(user)
     .where(and(eq(user.id, userId), eq(user.role, "super_admin")));
   return Boolean(admin);
+}
+
+function formatFollowUpIST(date: Date) {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+}
+
+async function notifyLeadAssignee(
+  userId: string,
+  title: string,
+  body: string,
+) {
+  try {
+    return await sendPushToUser(userId, {
+      title,
+      body,
+      url: "/?module=leads",
+      channelId: "lead-reminders",
+    });
+  } catch (error) {
+    console.error("[leads] push notification failed:", error);
+    return 0;
+  }
 }
 
 async function recordAudit(
@@ -178,6 +208,19 @@ export async function POST(request: Request) {
         .where(eq(leads.id, leadId));
     });
     await recordAudit(session.id, "lead_activity_logged", leadId, `${body.activityType} activity logged.`);
+    if (
+      hasFollowUpField &&
+      effectiveFollowUp &&
+      effectiveFollowUp.getTime() !== lead.nextFollowUpAt?.getTime() &&
+      lead.assignedToUserId !== session.id
+    ) {
+      const companyLabel = lead.companyName ? ` (${lead.companyName})` : "";
+      await notifyLeadAssignee(
+        lead.assignedToUserId,
+        "Lead call reminder updated",
+        `Call ${lead.contactName}${companyLabel} at ${formatFollowUpIST(effectiveFollowUp)}.`,
+      );
+    }
     return NextResponse.json({ success: true });
   }
 
@@ -222,7 +265,17 @@ export async function POST(request: Request) {
     })
     .returning();
   await recordAudit(session.id, "lead_created", created.id, `Lead created for ${contactName}.`);
-  return NextResponse.json(created, { status: 201 });
+  const companyLabel = created.companyName ? ` (${created.companyName})` : "";
+  const followUpLabel = created.nextFollowUpAt ? ` · Call ${formatFollowUpIST(created.nextFollowUpAt)}` : "";
+  const notifiedCount =
+    assignedToUserId !== session.id
+      ? await notifyLeadAssignee(
+          assignedToUserId,
+          "New lead assigned",
+          `${contactName}${companyLabel}${followUpLabel}`,
+        )
+      : 0;
+  return NextResponse.json({ ...created, notified: notifiedCount > 0 }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -286,7 +339,29 @@ export async function PATCH(request: Request) {
     .where(eq(leads.id, id))
     .returning();
   await recordAudit(session.id, "lead_updated", id, `Lead updated for ${nextContactName}.`);
-  return NextResponse.json(updated);
+  const targetUserId = updated.assignedToUserId;
+  const companyLabel = updated.companyName ? ` (${updated.companyName})` : "";
+  const followUpLabel = updated.nextFollowUpAt ? ` · Call ${formatFollowUpIST(updated.nextFollowUpAt)}` : "";
+  let notifiedCount = 0;
+  if (requestedAssignee && requestedAssignee !== current.assignedToUserId && targetUserId !== session.id) {
+    notifiedCount = await notifyLeadAssignee(
+      targetUserId,
+      "Lead assigned to you",
+      `${updated.contactName}${companyLabel}${followUpLabel}`,
+    );
+  } else if (
+    hasFollowUpField &&
+    updated.nextFollowUpAt &&
+    updated.nextFollowUpAt.getTime() !== current.nextFollowUpAt?.getTime() &&
+    targetUserId !== session.id
+  ) {
+    notifiedCount = await notifyLeadAssignee(
+      targetUserId,
+      "Lead call reminder updated",
+      `Call ${updated.contactName}${companyLabel} at ${formatFollowUpIST(updated.nextFollowUpAt)}.`,
+    );
+  }
+  return NextResponse.json({ ...updated, notified: notifiedCount > 0 });
 }
 
 export async function DELETE(request: Request) {

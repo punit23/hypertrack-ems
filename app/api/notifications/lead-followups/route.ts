@@ -55,6 +55,7 @@ export async function GET(request: Request) {
       title: "Lead follow-up due",
       body: `Call ${lead.contactName}${lead.companyName ? ` at ${lead.companyName}` : ""}.`,
       url: "/?module=leads",
+      channelId: "lead-reminders",
     });
     if (!count) continue;
     const saved = await db

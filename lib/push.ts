@@ -8,6 +8,7 @@ type PushMessage = {
   title: string
   body: string
   url?: string
+  channelId?: 'attendance-reminders' | 'lead-reminders'
 }
 
 function getFirebaseAdminApp() {
@@ -42,7 +43,7 @@ export async function sendPushToUser(userId: string, message: PushMessage): Prom
     tokens,
     notification: { title: message.title, body: message.body },
     data: message.url ? { url: message.url } : undefined,
-    android: { priority: 'high', notification: { channelId: 'attendance-reminders' } },
+    android: { priority: 'high', notification: { channelId: message.channelId ?? 'attendance-reminders' } },
     webpush: { fcmOptions: message.url ? { link: message.url } : undefined },
   })
 
