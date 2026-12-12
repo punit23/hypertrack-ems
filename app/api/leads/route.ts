@@ -7,6 +7,7 @@ import { auditLogs, employees, leadActivities, leads, user } from "@/lib/db/sche
 const statuses = ["new", "contacted", "qualified", "proposal", "won", "lost"] as const;
 const priorities = ["low", "medium", "high"] as const;
 const activityTypes = ["call", "whatsapp", "email", "note", "follow_up"] as const;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type LeadStatus = (typeof statuses)[number];
 type LeadPriority = (typeof priorities)[number];
@@ -23,8 +24,13 @@ function text(value: unknown, limit = 500) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
-function parseDate(value: unknown) {
-  if (value === null || value === undefined || value === "") return null;
+function normalizeEmail(value: unknown) {
+  return text(value, 254).toLowerCase();
+}
+
+function parseOptionalDate(value: unknown): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
   if (typeof value !== "string") return undefined;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
@@ -44,12 +50,18 @@ async function getScopedLead(id: number, userId: string, isAdmin: boolean) {
   )[0];
 }
 
-async function isActiveEmployee(userId: string) {
+async function isValidAssignee(userId: string) {
   const [employee] = await db
     .select({ id: employees.id })
     .from(employees)
     .where(and(eq(employees.userId, userId), eq(employees.status, "Active")));
-  return Boolean(employee);
+  if (employee) return true;
+
+  const [admin] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.id, userId), eq(user.role, "super_admin")));
+  return Boolean(admin);
 }
 
 async function recordAudit(
@@ -131,11 +143,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Choose a valid activity type." }, { status: 400 });
     const outcome = text(body.outcome, 160);
     const note = text(body.note, 2000);
-    const nextFollowUpAt = parseDate(body.nextFollowUpAt);
-    if (nextFollowUpAt === undefined)
+    if (body.activityType === "note" && !outcome && !note)
+      return NextResponse.json({ error: "Enter an outcome or note before saving." }, { status: 400 });
+
+    const hasFollowUpField = body.nextFollowUpAt !== undefined;
+    const nextFollowUpAt = parseOptionalDate(body.nextFollowUpAt);
+    if (hasFollowUpField && nextFollowUpAt === undefined)
       return NextResponse.json({ error: "Choose a valid follow-up date and time." }, { status: 400 });
     if (body.status !== undefined && !isStatus(body.status))
       return NextResponse.json({ error: "Choose a valid lead status." }, { status: 400 });
+
+    const effectiveFollowUp = hasFollowUpField ? (nextFollowUpAt ?? null) : lead.nextFollowUpAt;
 
     await db.transaction(async (transaction) => {
       await transaction.insert(leadActivities).values({
@@ -144,13 +162,13 @@ export async function POST(request: Request) {
         activityType: body.activityType,
         outcome,
         note,
-        nextFollowUpAt: nextFollowUpAt ?? null,
+        nextFollowUpAt: effectiveFollowUp,
       });
       await transaction
         .update(leads)
         .set({
           ...(body.status ? { status: body.status } : {}),
-          nextFollowUpAt: nextFollowUpAt ?? null,
+          ...(hasFollowUpField ? { nextFollowUpAt: effectiveFollowUp } : {}),
           lastContactedAt:
             body.activityType === "call" || body.activityType === "whatsapp" || body.activityType === "email"
               ? new Date()
@@ -165,21 +183,26 @@ export async function POST(request: Request) {
 
   const contactName = text(body.contactName, 160);
   const phone = text(body.phone, 50);
-  const email = text(body.email, 254);
-  const nextFollowUpAt = parseDate(body.nextFollowUpAt);
-  const assignedToUserId = isAdmin && text(body.assignedToUserId, 255)
-    ? text(body.assignedToUserId, 255)
-    : session.id;
-  if (!contactName || (!phone && !email))
-    return NextResponse.json({ error: "Contact name and a phone number or email are required." }, { status: 400 });
-  if (nextFollowUpAt === undefined)
+  const email = normalizeEmail(body.email);
+  const hasFollowUpField = body.nextFollowUpAt !== undefined;
+  const nextFollowUpAt = parseOptionalDate(body.nextFollowUpAt);
+  const requestedAssignee = isAdmin ? text(body.assignedToUserId, 255) : "";
+  const assignedToUserId = requestedAssignee || session.id;
+
+  if (!contactName)
+    return NextResponse.json({ error: "Contact name is required." }, { status: 400 });
+  if (!phone && !email)
+    return NextResponse.json({ error: "Enter a phone number or email address." }, { status: 400 });
+  if (email && !emailPattern.test(email))
+    return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+  if (hasFollowUpField && nextFollowUpAt === undefined)
     return NextResponse.json({ error: "Choose a valid follow-up date and time." }, { status: 400 });
   if (body.status !== undefined && !isStatus(body.status))
     return NextResponse.json({ error: "Choose a valid lead status." }, { status: 400 });
   if (body.priority !== undefined && !isPriority(body.priority))
     return NextResponse.json({ error: "Choose a valid priority." }, { status: 400 });
-  if (!(await isActiveEmployee(assignedToUserId)))
-    return NextResponse.json({ error: "Assign the lead to an active employee." }, { status: 400 });
+  if (!(await isValidAssignee(assignedToUserId)))
+    return NextResponse.json({ error: "Assign the lead to an active employee or super admin." }, { status: 400 });
 
   const [created] = await db
     .insert(leads)
@@ -215,40 +238,54 @@ export async function PATCH(request: Request) {
   const current = await getScopedLead(id, session.id, isAdmin);
   if (!current)
     return NextResponse.json({ error: "Lead not found or access denied." }, { status: 404 });
+
+  const nextContactName = body.contactName !== undefined ? text(body.contactName, 160) : current.contactName;
+  const nextPhone = body.phone !== undefined ? text(body.phone, 50) : current.phone;
+  const nextEmail = body.email !== undefined ? normalizeEmail(body.email) : current.email;
+
+  if (!nextContactName)
+    return NextResponse.json({ error: "Contact name is required." }, { status: 400 });
+  if (!nextPhone && !nextEmail)
+    return NextResponse.json({ error: "Enter a phone number or email address." }, { status: 400 });
+  if (nextEmail && !emailPattern.test(nextEmail))
+    return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
   if (body.status !== undefined && !isStatus(body.status))
     return NextResponse.json({ error: "Choose a valid lead status." }, { status: 400 });
   if (body.priority !== undefined && !isPriority(body.priority))
     return NextResponse.json({ error: "Choose a valid priority." }, { status: 400 });
-  const nextFollowUpAt = parseDate(body.nextFollowUpAt);
-  if (nextFollowUpAt === undefined)
+
+  const hasFollowUpField = body.nextFollowUpAt !== undefined;
+  const nextFollowUpAt = parseOptionalDate(body.nextFollowUpAt);
+  if (hasFollowUpField && nextFollowUpAt === undefined)
     return NextResponse.json({ error: "Choose a valid follow-up date and time." }, { status: 400 });
+
   const requestedAssignee = text(body.assignedToUserId, 255);
   if (requestedAssignee && requestedAssignee !== current.assignedToUserId) {
     if (!isAdmin)
       return NextResponse.json({ error: "Only super admins can reassign leads." }, { status: 403 });
-    if (!(await isActiveEmployee(requestedAssignee)))
-      return NextResponse.json({ error: "Assign the lead to an active employee." }, { status: 400 });
+    if (!(await isValidAssignee(requestedAssignee)))
+      return NextResponse.json({ error: "Assign the lead to an active employee or super admin." }, { status: 400 });
   }
 
   const [updated] = await db
     .update(leads)
     .set({
-      ...(body.contactName !== undefined ? { contactName: text(body.contactName, 160) } : {}),
+      ...(body.contactName !== undefined ? { contactName: nextContactName } : {}),
       ...(body.companyName !== undefined ? { companyName: text(body.companyName, 160) } : {}),
-      ...(body.phone !== undefined ? { phone: text(body.phone, 50) } : {}),
-      ...(body.email !== undefined ? { email: text(body.email, 254) } : {}),
+      ...(body.phone !== undefined ? { phone: nextPhone } : {}),
+      ...(body.email !== undefined ? { email: nextEmail } : {}),
       ...(body.city !== undefined ? { city: text(body.city, 120) } : {}),
       ...(body.source !== undefined ? { source: text(body.source, 80) || "Other" } : {}),
       ...(body.notes !== undefined ? { notes: text(body.notes, 4000) } : {}),
       ...(isStatus(body.status) ? { status: body.status } : {}),
       ...(isPriority(body.priority) ? { priority: body.priority } : {}),
-      ...(nextFollowUpAt !== undefined ? { nextFollowUpAt } : {}),
+      ...(hasFollowUpField ? { nextFollowUpAt: nextFollowUpAt ?? null } : {}),
       ...(requestedAssignee && isAdmin ? { assignedToUserId: requestedAssignee } : {}),
       updatedAt: new Date(),
     })
     .where(eq(leads.id, id))
     .returning();
-  await recordAudit(session.id, "lead_updated", id, "Lead details updated.");
+  await recordAudit(session.id, "lead_updated", id, `Lead updated for ${nextContactName}.`);
   return NextResponse.json(updated);
 }
 

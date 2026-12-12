@@ -38,7 +38,7 @@ export async function GET() {
     : []
 
   return NextResponse.json({
-    user: { name: session.name, email: session.email, image: session.image ?? null, role: session.role },
+    user: { id: session.id, name: session.name, email: session.email, image: session.image ?? null, role: session.role },
     employees: employeeRows,
     attendance: attendanceRows,
     offices: officeRows,

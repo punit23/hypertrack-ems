@@ -105,7 +105,7 @@ type PayrollRecord = {
   creditedAt: string | null;
 };
 type Data = {
-  user: { name: string; email: string; image?: string | null; role?: "employee" | "super_admin" };
+  user: { id?: string; name: string; email: string; image?: string | null; role?: "employee" | "super_admin" };
   employees: Employee[];
   attendance: Attendance[];
   payroll?: PayrollRecord[];
@@ -969,7 +969,12 @@ export default function Page() {
             </p>
           </div>
           {module === "leads" ? (
-            <LeadManagement isAdmin={isAdmin} employees={employees} />
+            <LeadManagement
+              isAdmin={isAdmin}
+              employees={employees}
+              currentUserId={data.user.id ?? ""}
+              currentUserName={data.user.name}
+            />
           ) : module === "leave" ? (
             <LeaveManagement
               isAdmin={isAdmin}
