@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
@@ -17,6 +17,7 @@ run('pnpm', ['run', 'android:sync'])
 if (process.platform === 'win32') {
   run('cmd.exe', ['/c', 'gradlew.bat', 'assembleDebug'], androidDir)
 } else {
+  chmodSync(path.join(androidDir, 'gradlew'), 0o755)
   run('./gradlew', ['assembleDebug'], androidDir)
 }
 
