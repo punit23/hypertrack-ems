@@ -12,6 +12,7 @@ let accessColumnsReady: Promise<void> | null = null;
 let pushSubscriptionsTableReady: Promise<void> | null = null;
 let pushNotificationDeliveriesTableReady: Promise<void> | null = null;
 let leadManagementTablesReady: Promise<void> | null = null;
+let companyHolidaysTableReady: Promise<void> | null = null;
 
 /** Ensure per-employee working-time columns exist before querying employees. */
 export function ensureScheduleColumns() {
@@ -175,4 +176,23 @@ export function ensureLeadManagementTables() {
     });
   }
   return leadManagementTablesReady;
+}
+
+/** Create the custom company holidays table. */
+export function ensureCompanyHolidaysTable() {
+  if (!companyHolidaysTableReady) {
+    companyHolidaysTableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS "company_holidays" (
+        "id" serial PRIMARY KEY,
+        "date" text NOT NULL UNIQUE,
+        "name" text NOT NULL,
+        "created_by_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `).then(() => undefined).catch((error) => {
+      companyHolidaysTableReady = null;
+      throw error;
+    });
+  }
+  return companyHolidaysTableReady;
 }

@@ -9,6 +9,7 @@ import {
   BriefcaseBusiness,
   Building2,
   CalendarDays,
+  CalendarOff,
   CheckCircle2,
   ChevronDown,
   Clock3,
@@ -33,8 +34,11 @@ import { PayrollManagement } from "@/components/payroll-management";
 import {
   EmployeeAttendancePanel,
   EmployeeDashboard,
+  type AttendanceAlertPopup,
   type EmployeeAttendanceRecord,
 } from "@/components/employee-attendance-panel";
+import { HolidayManagement } from "@/components/holiday-management";
+import { formatDateKey, getDayOffLabel } from "@/lib/holidays";
 import {
   getAttendanceNotificationPermission,
   requestAttendanceNotificationPermission,
@@ -113,11 +117,13 @@ type Data = {
   attendance: Attendance[];
   payroll?: PayrollRecord[];
   offices?: Office[];
+  customHolidays?: Record<string, string>;
 };
 type Module =
   | "dashboard"
   | "attendance"
   | "leave"
+  | "holidays"
   | "leads"
   | "employees"
   | "payroll"
@@ -130,6 +136,7 @@ const modules: { id: Module; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "attendance", label: "Attendance", icon: Clock3 },
   { id: "leave", label: "Leave", icon: CalendarDays },
+  { id: "holidays", label: "Holidays", icon: CalendarOff },
   { id: "leads", label: "Leads", icon: BriefcaseBusiness },
   { id: "employees", label: "Employees", icon: Users },
   { id: "payroll", label: "Payroll", icon: WalletCards },
@@ -232,6 +239,9 @@ export default function Page() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [offices, setOffices] = useState<Office[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [customHolidays, setCustomHolidays] = useState<Record<string, string>>({});
+  const [attendanceAlert, setAttendanceAlert] =
+    useState<AttendanceAlertPopup | null>(null);
   const [reminderStatus, setReminderStatus] = useState<
     ReminderStatus | undefined
   >(undefined);
@@ -265,6 +275,11 @@ export default function Page() {
         payroll: Array.isArray(payroll) ? payroll : [],
       };
       setData(combined);
+      setCustomHolidays(
+        next.customHolidays && typeof next.customHolidays === "object"
+          ? (next.customHolidays as Record<string, string>)
+          : {},
+      );
       setLeaveRequests(Array.isArray(leaves) ? leaves : []);
       if (!employees.length) setEmployees(combined.employees ?? []);
     } catch {
@@ -306,6 +321,7 @@ export default function Page() {
   const employeeWorkEnd = employeeProfile?.workEndTime ?? DEFAULT_WORK_END_TIME;
   const hasCheckedInToday = Boolean(currentShift);
   const hasCheckedOutToday = Boolean(currentShift?.checkOutAt);
+  const todayOffLabel = getDayOffLabel(formatDateKey(new Date()), customHolidays);
 
   useEffect(() => {
     if (!data) return;
@@ -340,6 +356,10 @@ export default function Page() {
 
   useEffect(() => {
     if (!data || isAdmin || !employeeProfile) return;
+    if (todayOffLabel) {
+      setReminderStatus(undefined);
+      return;
+    }
     let activeEffect = true;
     const runSync = () => {
       syncAttendanceReminders({
@@ -365,6 +385,7 @@ export default function Page() {
     employeeWorkEnd,
     hasCheckedInToday,
     hasCheckedOutToday,
+    todayOffLabel,
   ]);
 
   async function enableReminders() {
@@ -388,6 +409,19 @@ export default function Page() {
   async function mark(action: "checkin" | "checkout" | "pause" | "resume") {
     const employee = data?.employees[0];
     if (!employee) return;
+    if (action === "checkin" || action === "checkout") {
+      const dayOff = getDayOffLabel(formatDateKey(new Date()), customHolidays);
+      if (dayOff) {
+        const message = `Office is closed today (${dayOff}). Check-in and check-out are disabled on Sundays and holidays.`;
+        setNotice(message);
+        setAttendanceAlert({
+          kind: "holiday",
+          title: `Office closed · ${dayOff}`,
+          message,
+        });
+        return;
+      }
+    }
     setBusy(true);
     let position: Awaited<ReturnType<typeof getAttendancePosition>> | null =
       null;
@@ -395,7 +429,14 @@ export default function Page() {
       try {
         position = await getAttendancePosition();
       } catch (error) {
-        setNotice(locationPermissionNotice(error));
+        const message = locationPermissionNotice(error);
+        setNotice(message);
+        setAttendanceAlert({
+          kind: "location",
+          title: "Enable Location to Continue",
+          message,
+          action,
+        });
         setBusy(false);
         return;
       }
@@ -411,6 +452,10 @@ export default function Page() {
       }),
     });
     const result = await response.json().catch(() => ({}));
+    const errorMessage =
+      typeof result.error === "string"
+        ? result.error
+        : "Unable to update attendance.";
     setNotice(
       response.ok
         ? action === "checkin"
@@ -418,8 +463,31 @@ export default function Page() {
           : action === "checkout"
             ? "Checked out successfully with verified location."
             : "Attendance updated."
-        : (result.error ?? "Unable to update attendance."),
+        : errorMessage,
     );
+    if (!response.ok && (action === "checkin" || action === "checkout")) {
+      if (/outside|geofence/i.test(errorMessage)) {
+        setAttendanceAlert({
+          kind: "geofence",
+          title: "Outside Office Geofence",
+          message: errorMessage,
+          action,
+        });
+      } else if (/location/i.test(errorMessage)) {
+        setAttendanceAlert({
+          kind: "location",
+          title: "Enable Location to Continue",
+          message: errorMessage,
+          action,
+        });
+      } else if (/holiday|sunday|closed/i.test(errorMessage)) {
+        setAttendanceAlert({
+          kind: "holiday",
+          title: "Office Closed Today",
+          message: errorMessage,
+        });
+      }
+    }
     if (response.ok)
       recordAudit(
         `attendance_${action}`,
@@ -786,9 +854,9 @@ export default function Page() {
             Workspace
           </p>
           {(isAdmin
-            ? modules.slice(0, 7)
+            ? modules.slice(0, 8)
             : modules.filter(({ id }) =>
-                ["dashboard", "attendance", "leave", "leads", "payroll"].includes(id),
+                ["dashboard", "attendance", "leave", "holidays", "leads", "payroll"].includes(id),
               )
           ).map(({ id, label, icon: Icon }) => (
             <NavButton
@@ -811,7 +879,7 @@ export default function Page() {
               <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
                 Manage
               </p>
-              {modules.slice(7).map(({ id, label, icon: Icon }) => (
+              {modules.slice(8).map(({ id, label, icon: Icon }) => (
                 <NavButton
                   key={id}
                   active={module === id}
@@ -882,9 +950,9 @@ export default function Page() {
                 Workspace
               </p>
               {(isAdmin
-                ? modules.slice(0, 7)
+                ? modules.slice(0, 8)
                 : modules.filter(({ id }) =>
-                    ["dashboard", "attendance", "leave", "leads", "payroll"].includes(id),
+                    ["dashboard", "attendance", "leave", "holidays", "leads", "payroll"].includes(id),
                   )
               ).map(({ id, label, icon: Icon }) => (
                 <NavButton
@@ -910,7 +978,7 @@ export default function Page() {
                   <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
                     Manage
                   </p>
-                  {modules.slice(7).map(({ id, label, icon: Icon }) => (
+                  {modules.slice(8).map(({ id, label, icon: Icon }) => (
                     <NavButton
                       key={id}
                       active={module === id}
@@ -1079,6 +1147,18 @@ export default function Page() {
               currentUserId={data.user.id ?? ""}
               currentUserName={data.user.name}
             />
+          ) : module === "holidays" ? (
+            <HolidayManagement
+              isAdmin={isAdmin}
+              onHolidaysChanged={(holidays) => {
+                const map = Object.fromEntries(
+                  holidays
+                    .filter((item) => item.isCustom)
+                    .map((item) => [item.date, item.name]),
+                );
+                setCustomHolidays(map);
+              }}
+            />
           ) : module === "leave" ? (
             <LeaveManagement
               isAdmin={isAdmin}
@@ -1124,6 +1204,9 @@ export default function Page() {
               workEndTime={employeeWorkEnd}
               reminderStatus={reminderStatus}
               onEnableReminders={enableReminders}
+              customHolidays={customHolidays}
+              alertPopup={attendanceAlert}
+              onDismissAlert={() => setAttendanceAlert(null)}
             />
           )}
         </main>
@@ -2615,6 +2698,9 @@ function EmployeeContent({
   workEndTime,
   reminderStatus,
   onEnableReminders,
+  customHolidays,
+  alertPopup,
+  onDismissAlert,
 }: {
   module: Module;
   data: Data;
@@ -2636,6 +2722,9 @@ function EmployeeContent({
   workEndTime?: string;
   reminderStatus?: ReminderStatus;
   onEnableReminders?: () => void;
+  customHolidays?: Record<string, string>;
+  alertPopup?: AttendanceAlertPopup | null;
+  onDismissAlert?: () => void;
 }) {
   const records = data.attendance as EmployeeAttendanceRecord[];
   if (module === "settings")
@@ -2660,6 +2749,9 @@ function EmployeeContent({
       workEndTime={workEndTime}
       reminderStatus={reminderStatus}
       onEnableReminders={onEnableReminders}
+      customHolidays={customHolidays}
+      alertPopup={alertPopup}
+      onDismissAlert={onDismissAlert}
     />
   ) : (
     <EmployeeDashboard records={records} now={now} />

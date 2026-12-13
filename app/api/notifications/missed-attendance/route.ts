@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { and, eq, gte, lt } from 'drizzle-orm'
-import { db, ensurePushNotificationDeliveriesTable, ensureScheduleColumns } from '@/lib/db'
-import { attendance, employees, pushNotificationDeliveries } from '@/lib/db/schema'
+import { db, ensureCompanyHolidaysTable, ensurePushNotificationDeliveriesTable, ensureScheduleColumns } from '@/lib/db'
+import { attendance, companyHolidays, employees, pushNotificationDeliveries } from '@/lib/db/schema'
+import { getDayOffLabel } from '@/lib/holidays'
 import { sendPushToUser } from '@/lib/push'
 
 export const runtime = 'nodejs'
@@ -18,8 +19,14 @@ export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  await Promise.all([ensureScheduleColumns(), ensurePushNotificationDeliveriesTable()])
+  await Promise.all([ensureScheduleColumns(), ensurePushNotificationDeliveriesTable(), ensureCompanyHolidaysTable()])
   const now = indiaNow()
+  const customHolidayRows = await db.select().from(companyHolidays)
+  const customHolidayMap = Object.fromEntries(customHolidayRows.map((row) => [row.date, row.name]))
+  const dayOffLabel = getDayOffLabel(now.date, customHolidayMap)
+  if (dayOffLabel) {
+    return NextResponse.json({ date: now.date, skipped: dayOffLabel, sent: 0 })
+  }
   const start = new Date(`${now.date}T00:00:00+05:30`)
   const end = new Date(start.getTime() + 86_400_000)
   const [activeEmployees, todayAttendance] = await Promise.all([

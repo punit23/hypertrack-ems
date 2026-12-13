@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { and, desc, eq } from 'drizzle-orm'
 import { getAccessUser } from '@/lib/access'
-import { db, ensureScheduleColumns } from '@/lib/db'
-import { attendance, employees, offices } from '@/lib/db/schema'
-
-const localDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+import { db, ensureCompanyHolidaysTable, ensureScheduleColumns } from '@/lib/db'
+import { attendance, companyHolidays, employees, offices } from '@/lib/db/schema'
+import { getDayOffLabel } from '@/lib/holidays'
+import { indiaDateKey } from '@/lib/payroll'
 const distanceMeters = (latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) => {
   const radians = (degrees: number) => degrees * Math.PI / 180
   const latitudeDelta = radians(latitudeB - latitudeA)
@@ -20,7 +20,7 @@ const localDateKeyAtOffset = (date: Date, timezoneOffsetMinutes: number) => {
 export async function GET() {
   const session = await getAccessUser()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  await ensureScheduleColumns()
+  await Promise.all([ensureScheduleColumns(), ensureCompanyHolidaysTable()])
 
   const isAdmin = session.role === 'super_admin'
   const employeeRows = await db
@@ -36,12 +36,15 @@ export async function GET() {
   const officeRows = isAdmin
     ? await db.select().from(offices).where(eq(offices.userId, session.id)).orderBy(offices.id)
     : []
+  const customHolidayRows = await db.select().from(companyHolidays).orderBy(companyHolidays.date)
+  const customHolidays = Object.fromEntries(customHolidayRows.map((row) => [row.date, row.name]))
 
   return NextResponse.json({
     user: { id: session.id, name: session.name, email: session.email, image: session.image ?? null, role: session.role },
     employees: employeeRows,
     attendance: attendanceRows,
     offices: officeRows,
+    customHolidays,
   })
 }
 
@@ -65,6 +68,20 @@ export async function POST(request: Request) {
   if (!employee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 })
   if (!isAdmin && employee.status !== 'Active') {
     return NextResponse.json({ error: 'Inactive employees cannot record attendance' }, { status: 403 })
+  }
+
+  const employeeTodayKey = indiaDateKey()
+  if (!isAdmin) {
+    await ensureCompanyHolidaysTable()
+    const customHolidayRows = await db.select().from(companyHolidays)
+    const customHolidayMap = Object.fromEntries(customHolidayRows.map((row) => [row.date, row.name]))
+    const dayOffLabel = getDayOffLabel(employeeTodayKey, customHolidayMap)
+    if (dayOffLabel) {
+      return NextResponse.json(
+        { error: `Office is closed today (${dayOffLabel}). Check-in and check-out are disabled on Sundays and holidays.` },
+        { status: 403 }
+      )
+    }
   }
 
   if (!isAdmin && (action === 'checkin' || action === 'checkout')) {
@@ -94,16 +111,16 @@ export async function POST(request: Request) {
     .from(attendance)
     .where(and(eq(attendance.employeeId, employee.id), eq(attendance.userId, employee.userId)))
     .orderBy(desc(attendance.checkInAt))
-  const requestedDateKey = typeof body.date === 'string' ? body.date : localDateKey(new Date())
-  const requestedTime = isAdmin ? (typeof body.time === 'string' ? body.time : action === 'checkout' ? '19:00' : '10:00') : new Date().toTimeString().slice(0, 5)
+  const requestedDateKey = typeof body.date === 'string' ? body.date : employeeTodayKey
+  const requestedTime = isAdmin ? (typeof body.time === 'string' ? body.time : action === 'checkout' ? '19:00' : '10:00') : '00:00'
   const timezoneOffsetMinutes = isAdmin && Number.isInteger(body.timezoneOffsetMinutes) ? body.timezoneOffsetMinutes as number : new Date().getTimezoneOffset()
   const currentTimezoneOffsetMinutes = isAdmin && Number.isInteger(body.currentTimezoneOffsetMinutes) ? body.currentTimezoneOffsetMinutes as number : timezoneOffsetMinutes
   if (isAdmin && [timezoneOffsetMinutes, currentTimezoneOffsetMinutes].some((offset) => !Number.isInteger(offset) || Math.abs(offset) > 840)) return NextResponse.json({ error: 'A valid timezone is required' }, { status: 400 })
-  const todayKey = isAdmin ? localDateKeyAtOffset(new Date(), currentTimezoneOffsetMinutes) : localDateKey(new Date())
+  const todayKey = isAdmin ? localDateKeyAtOffset(new Date(), currentTimezoneOffsetMinutes) : employeeTodayKey
   if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDateKey)) return NextResponse.json({ error: 'A valid attendance date is required' }, { status: 400 })
   if (!isAdmin && requestedDateKey !== todayKey) return NextResponse.json({ error: 'Employees can only mark attendance for today' }, { status: 403 })
   if (isAdmin && requestedDateKey > todayKey) return NextResponse.json({ error: 'Attendance cannot be recorded for a future date' }, { status: 400 })
-  const target = existing.find((entry) => isAdmin ? localDateKeyAtOffset(new Date(entry.checkInAt), timezoneOffsetMinutes) === requestedDateKey : localDateKey(new Date(entry.checkInAt)) === requestedDateKey)
+  const target = existing.find((entry) => isAdmin ? localDateKeyAtOffset(new Date(entry.checkInAt), timezoneOffsetMinutes) === requestedDateKey : indiaDateKey(new Date(entry.checkInAt)) === requestedDateKey)
 
   if (action === 'admin_mark') {
     const checkInTime = typeof body.checkInTime === 'string' ? body.checkInTime : ''
@@ -156,10 +173,14 @@ export async function POST(request: Request) {
     return NextResponse.json(created, { status: 201 })
   }
 
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(requestedTime)) return NextResponse.json({ error: 'A valid attendance date and time are required' }, { status: 400 })
-  const requestedDate = isAdmin && typeof body.timestamp === 'string' ? new Date(body.timestamp) : new Date(`${requestedDateKey}T${requestedTime}:00`)
-  const actualDateKey = isAdmin ? localDateKeyAtOffset(requestedDate, timezoneOffsetMinutes) : localDateKey(requestedDate)
-  if (Number.isNaN(requestedDate.getTime()) || actualDateKey !== requestedDateKey) return NextResponse.json({ error: 'A valid attendance date is required' }, { status: 400 })
+  if (isAdmin && !/^([01]\d|2[0-3]):[0-5]\d$/.test(requestedTime)) return NextResponse.json({ error: 'A valid attendance date and time are required' }, { status: 400 })
+  const requestedDate = !isAdmin
+    ? new Date()
+    : typeof body.timestamp === 'string'
+      ? new Date(body.timestamp)
+      : new Date(`${requestedDateKey}T${requestedTime}:00`)
+  const actualDateKey = isAdmin ? localDateKeyAtOffset(requestedDate, timezoneOffsetMinutes) : indiaDateKey(requestedDate)
+  if (Number.isNaN(requestedDate.getTime()) || (isAdmin && actualDateKey !== requestedDateKey)) return NextResponse.json({ error: 'A valid attendance date is required' }, { status: 400 })
 
   if (action === 'checkout') {
     if (!target) return NextResponse.json({ error: 'Check in first' }, { status: 400 })
