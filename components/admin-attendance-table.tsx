@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
-import { CheckCircle2, Clock3, LogIn, LogOut, Pencil, X } from 'lucide-react'
+import { CheckCircle2, Clock3, LogIn, LogOut, MapPin, Pencil, X } from 'lucide-react'
 import { getDayOffLabel } from '@/lib/holidays'
 
 type Employee = {
@@ -21,6 +21,12 @@ type Attendance = {
   totalPausedSeconds: number
   latitude: string | null
   longitude: string | null
+  checkOutLatitude?: string | null
+  checkOutLongitude?: string | null
+  checkInAccuracy?: number | null
+  checkOutAccuracy?: number | null
+  checkInAddress?: string | null
+  checkOutAddress?: string | null
   verificationStatus: string
   status: string
 }
@@ -55,6 +61,40 @@ const duration = (record: Attendance, now: number) => {
     Math.floor((end - new Date(record.checkInAt).getTime() - (record.totalPausedSeconds * 1000 + activePause)) / 60_000),
   )
   return `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`
+}
+
+function LiveLocationBadge({
+  latitude,
+  longitude,
+  address,
+  accuracy,
+}: {
+  latitude?: string | null
+  longitude?: string | null
+  address?: string | null
+  accuracy?: number | null
+}) {
+  if (!latitude || !longitude) {
+    return <span className="mt-1 block text-[11px] text-slate-400">Location not recorded</span>
+  }
+  const coords = `${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`
+  return (
+    <div className="mt-1 space-y-0.5">
+      <a
+        href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-start gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+      >
+        <MapPin aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+        <span className="break-words">{address || coords}</span>
+      </a>
+      <p className="text-[10px] text-slate-400">
+        {coords}
+        {typeof accuracy === 'number' ? ` · ±${accuracy}m` : ''}
+      </p>
+    </div>
+  )
 }
 
 export function AdminAttendanceTable({ records, employees, names, notice, onMark, onAdminSaveShift }: Props) {
@@ -276,11 +316,31 @@ export function AdminAttendanceTable({ records, employees, names, notice, onMark
               <dl className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">
                 <div className="min-w-0">
                   <dt className="text-xs font-medium text-slate-400">Check-in</dt>
-                  <dd className="mt-1 break-words text-slate-700">{time(record?.checkInAt ?? null)}</dd>
+                  <dd className="mt-1 break-words text-slate-700">
+                    <span className="block font-semibold text-slate-800">{time(record?.checkInAt ?? null)}</span>
+                    {record && (
+                      <LiveLocationBadge
+                        latitude={record.latitude}
+                        longitude={record.longitude}
+                        address={record.checkInAddress}
+                        accuracy={record.checkInAccuracy}
+                      />
+                    )}
+                  </dd>
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs font-medium text-slate-400">Check-out</dt>
-                  <dd className="mt-1 break-words text-slate-700">{time(record?.checkOutAt ?? null)}</dd>
+                  <dd className="mt-1 break-words text-slate-700">
+                    <span className="block font-semibold text-slate-800">{time(record?.checkOutAt ?? null)}</span>
+                    {record?.checkOutAt && (
+                      <LiveLocationBadge
+                        latitude={record.checkOutLatitude}
+                        longitude={record.checkOutLongitude}
+                        address={record.checkOutAddress}
+                        accuracy={record.checkOutAccuracy}
+                      />
+                    )}
+                  </dd>
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs font-medium text-slate-400">Time in office</dt>

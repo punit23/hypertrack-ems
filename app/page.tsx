@@ -89,6 +89,12 @@ type Attendance = {
   totalPausedSeconds: number;
   latitude: string | null;
   longitude: string | null;
+  checkOutLatitude?: string | null;
+  checkOutLongitude?: string | null;
+  checkInAccuracy?: number | null;
+  checkOutAccuracy?: number | null;
+  checkInAddress?: string | null;
+  checkOutAddress?: string | null;
   verificationStatus: string;
   status: string;
 };
@@ -186,9 +192,9 @@ const duration = (
   const minutes = durationMinutes(start, end, pausedSeconds, pausedAt);
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
-const locationText = (item: Attendance) =>
-  item.latitude && item.longitude
-    ? `${Number(item.latitude).toFixed(5)}, ${Number(item.longitude).toFixed(5)}`
+const formatCoords = (latitude?: string | null, longitude?: string | null) =>
+  latitude && longitude
+    ? `${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`
     : "Location unavailable";
 const recordAudit = (
   action: string,
@@ -449,6 +455,7 @@ export default function Page() {
         employeeId: employee.id,
         latitude: position?.coords.latitude,
         longitude: position?.coords.longitude,
+        accuracy: position?.coords.accuracy,
       }),
     });
     const result = await response.json().catch(() => ({}));
@@ -2030,7 +2037,10 @@ function ReportsModule({
         "Employee",
         "Check-in",
         "Check-out",
-        "Location",
+        "Check-in Location",
+        "Check-in Address",
+        "Check-out Location",
+        "Check-out Address",
         "Duration",
         "Status",
         "Verification",
@@ -2042,6 +2052,11 @@ function ReportsModule({
         item.latitude && item.longitude
           ? `${item.latitude}, ${item.longitude}`
           : "",
+        item.checkInAddress ?? "",
+        item.checkOutLatitude && item.checkOutLongitude
+          ? `${item.checkOutLatitude}, ${item.checkOutLongitude}`
+          : "",
+        item.checkOutAddress ?? "",
         duration(
           item.checkInAt,
           item.checkOutAt,
@@ -2437,26 +2452,31 @@ function AttendanceTable({
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs font-medium text-slate-400">
-                    Location
+                    Check-in location
                   </dt>
                   <dd className="mt-1 break-words text-slate-700">
-                    {item.latitude && item.longitude ? (
-                      <a
-                        className="inline-flex items-center gap-1.5 break-all font-semibold text-blue-600 hover:text-blue-800"
-                        href={`https://www.google.com/maps?q=${item.latitude},${item.longitude}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <MapPin
-                          aria-hidden="true"
-                          className="size-4 shrink-0"
-                        />
-                        {locationText(item)}
-                      </a>
+                    <AttendanceLocationCell
+                      latitude={item.latitude}
+                      longitude={item.longitude}
+                      address={item.checkInAddress}
+                      accuracy={item.checkInAccuracy}
+                    />
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-slate-400">
+                    Check-out location
+                  </dt>
+                  <dd className="mt-1 break-words text-slate-700">
+                    {item.checkOutAt ? (
+                      <AttendanceLocationCell
+                        latitude={item.checkOutLatitude}
+                        longitude={item.checkOutLongitude}
+                        address={item.checkOutAddress}
+                        accuracy={item.checkOutAccuracy}
+                      />
                     ) : (
-                      <span className="text-slate-400">
-                        {locationText(item)}
-                      </span>
+                      <span className="text-slate-400">—</span>
                     )}
                   </dd>
                 </div>
@@ -2492,6 +2512,41 @@ function AttendanceTable({
         )}
       </div>
     </section>
+  );
+}
+function AttendanceLocationCell({
+  latitude,
+  longitude,
+  address,
+  accuracy,
+}: {
+  latitude?: string | null;
+  longitude?: string | null;
+  address?: string | null;
+  accuracy?: number | null;
+}) {
+  if (!latitude || !longitude) {
+    return (
+      <span className="text-slate-400">{formatCoords(latitude, longitude)}</span>
+    );
+  }
+  const coords = formatCoords(latitude, longitude);
+  return (
+    <div className="space-y-0.5">
+      <a
+        className="inline-flex items-start gap-1.5 break-words font-semibold text-blue-600 hover:text-blue-800"
+        href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>{address || coords}</span>
+      </a>
+      <p className="text-[11px] text-slate-400">
+        {coords}
+        {typeof accuracy === "number" ? ` · ±${accuracy}m` : ""}
+      </p>
+    </div>
   );
 }
 function EmployeeTable({

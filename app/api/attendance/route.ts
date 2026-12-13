@@ -1,10 +1,40 @@
 import { NextResponse } from 'next/server'
 import { and, desc, eq } from 'drizzle-orm'
 import { getAccessUser } from '@/lib/access'
-import { db, ensureCompanyHolidaysTable, ensureScheduleColumns } from '@/lib/db'
+import { db, ensureAttendanceLocationColumns, ensureCompanyHolidaysTable, ensureScheduleColumns } from '@/lib/db'
 import { attendance, companyHolidays, employees, offices } from '@/lib/db/schema'
 import { getDayOffLabel } from '@/lib/holidays'
 import { indiaDateKey } from '@/lib/payroll'
+
+async function resolveLiveLocationLabel(latitude: number, longitude: number, officeName: string, distanceM: number) {
+  const fallback = `${officeName} (${distanceM}m away)`
+  try {
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}&zoom=18&addressdetails=1`,
+      {
+        headers: { 'User-Agent': 'FrontCrewEMS/1.0' },
+        signal: AbortSignal.timeout(2000),
+      },
+    )
+    if (!response.ok) return fallback
+    const payload = await response.json().catch(() => null) as {
+      address?: Record<string, string | undefined>
+      display_name?: string
+    } | null
+    const addr = payload?.address
+    const parts = [
+      addr?.road || addr?.pedestrian || addr?.building,
+      addr?.suburb || addr?.neighbourhood || addr?.locality,
+      addr?.city || addr?.town || addr?.state_district || addr?.state,
+    ].filter((part): part is string => Boolean(part && part.trim()))
+    const concise = parts.length
+      ? Array.from(new Set(parts)).slice(0, 3).join(', ')
+      : payload?.display_name?.split(',').slice(0, 3).join(',').trim()
+    return concise ? `${concise} · ${distanceM}m from ${officeName}` : fallback
+  } catch {
+    return fallback
+  }
+}
 const distanceMeters = (latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) => {
   const radians = (degrees: number) => degrees * Math.PI / 180
   const latitudeDelta = radians(latitudeB - latitudeA)
@@ -20,7 +50,8 @@ const localDateKeyAtOffset = (date: Date, timezoneOffsetMinutes: number) => {
 export async function GET() {
   const session = await getAccessUser()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  await Promise.all([ensureScheduleColumns(), ensureCompanyHolidaysTable()])
+  await ensureAttendanceLocationColumns()
+  await Promise.all([ensureScheduleColumns(), ensureCompanyHolidaysTable(), ensureAttendanceLocationColumns()])
 
   const isAdmin = session.role === 'super_admin'
   const employeeRows = await db
@@ -51,6 +82,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const session = await getAccessUser()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  await ensureAttendanceLocationColumns()
 
   const body = await request.json().catch(() => ({}))
   const action = body.action as 'checkin' | 'checkout' | 'pause' | 'resume' | 'admin_mark' | undefined
@@ -84,6 +116,9 @@ export async function POST(request: Request) {
     }
   }
 
+  let verifiedAccuracy: number | null = null
+  let resolvedLocationLabel: string | null = null
+
   if (!isAdmin && (action === 'checkin' || action === 'checkout')) {
     const latitude = body.latitude
     const longitude = body.longitude
@@ -104,6 +139,10 @@ export async function POST(request: Request) {
     if (distance > office.radiusMeters) {
       return NextResponse.json({ error: `You are outside the ${employee.office} geofence (about ${Math.round(distance)} m away; the configured range is ${office.radiusMeters} m). Move within the office boundary and share your location to ${action === 'checkin' ? 'check in' : 'check out'}.` }, { status: 403 })
     }
+    verifiedAccuracy = typeof body.accuracy === 'number' && Number.isFinite(body.accuracy) && body.accuracy >= 0
+      ? Math.round(body.accuracy)
+      : null
+    resolvedLocationLabel = await resolveLiveLocationLabel(latitude, longitude, office.name, Math.round(distance))
   }
 
   const existing = await db
@@ -189,7 +228,23 @@ export async function POST(request: Request) {
     if (isAdmin && requestedDate.getTime() > Date.now()) return NextResponse.json({ error: 'Attendance cannot be recorded in the future' }, { status: 400 })
     const totalPausedSeconds = (target.totalPausedSeconds ?? 0) + (target.pausedAt ? Math.max(0, Math.floor((Date.now() - new Date(target.pausedAt).getTime()) / 1000)) : 0)
     const checkoutAt = isAdmin ? requestedDate : new Date()
-    const [updated] = await db.update(attendance).set({ checkOutAt: checkoutAt, pausedAt: null, totalPausedSeconds }).where(eq(attendance.id, target.id)).returning()
+    const [updated] = await db
+      .update(attendance)
+      .set({
+        checkOutAt: checkoutAt,
+        pausedAt: null,
+        totalPausedSeconds,
+        ...(!isAdmin
+          ? {
+              checkOutLatitude: String(body.latitude),
+              checkOutLongitude: String(body.longitude),
+              checkOutAccuracy: verifiedAccuracy,
+              checkOutAddress: resolvedLocationLabel,
+            }
+          : {}),
+      })
+      .where(eq(attendance.id, target.id))
+      .returning()
     return NextResponse.json(updated)
   }
 
@@ -209,6 +264,16 @@ export async function POST(request: Request) {
   }
 
   if (target) return NextResponse.json(target)
-  const [created] = await db.insert(attendance).values({ userId: employee.userId, employeeId: employee.id, checkInAt: requestedDate, latitude: body.latitude?.toString(), longitude: body.longitude?.toString(), verificationStatus: isAdmin ? 'Admin recorded' : 'Verified', status: isAdmin && requestedDateKey !== todayKey ? 'Backdated' : 'On time' }).returning()
+  const [created] = await db.insert(attendance).values({
+    userId: employee.userId,
+    employeeId: employee.id,
+    checkInAt: requestedDate,
+    latitude: body.latitude?.toString(),
+    longitude: body.longitude?.toString(),
+    checkInAccuracy: !isAdmin ? verifiedAccuracy : null,
+    checkInAddress: !isAdmin ? resolvedLocationLabel : null,
+    verificationStatus: isAdmin ? 'Admin recorded' : 'Verified',
+    status: isAdmin && requestedDateKey !== todayKey ? 'Backdated' : 'On time',
+  }).returning()
   return NextResponse.json(created, { status: 201 })
 }

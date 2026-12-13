@@ -4,44 +4,28 @@
  */
 export const MAJOR_HINDU_FESTIVALS_INDIA: Record<string, string> = {
   // 2025
-  '2025-01-14': 'Makar Sankranti',
   '2025-01-26': 'Republic Day',
-  '2025-02-26': 'Maha Shivaratri',
   '2025-03-14': 'Holi',
   '2025-03-19': 'Rangpanchami',
-  '2025-04-06': 'Ram Navami',
   '2025-08-09': 'Raksha Bandhan',
-  '2025-08-15': 'Independence Day / Janmashtami',
-  '2025-08-27': 'Ganesh Chaturthi',
-  '2025-10-02': 'Gandhi Jayanti / Dussehra',
+  '2025-08-15': 'Independence Day',
+  '2025-10-02': 'Dussehra',
   '2025-10-20': 'Diwali',
 
   // 2026
-  '2026-01-14': 'Makar Sankranti',
   '2026-01-26': 'Republic Day',
-  '2026-02-15': 'Maha Shivaratri',
   '2026-03-04': 'Holi',
   '2026-03-08': 'Rangpanchami',
-  '2026-03-26': 'Ram Navami',
   '2026-08-15': 'Independence Day',
   '2026-08-28': 'Raksha Bandhan',
-  '2026-09-04': 'Janmashtami',
-  '2026-09-14': 'Ganesh Chaturthi',
-  '2026-10-02': 'Gandhi Jayanti',
   '2026-10-20': 'Dussehra',
   '2026-11-08': 'Diwali',
 
   // 2027
-  '2027-01-15': 'Makar Sankranti',
   '2027-01-26': 'Republic Day',
-  '2027-03-06': 'Maha Shivaratri',
   '2027-03-22': 'Holi',
   '2027-03-27': 'Rangpanchami',
-  '2027-04-15': 'Ram Navami',
   '2027-08-15': 'Independence Day / Raksha Bandhan',
-  '2027-08-25': 'Janmashtami',
-  '2027-09-04': 'Ganesh Chaturthi',
-  '2027-10-02': 'Gandhi Jayanti',
   '2027-10-09': 'Dussehra',
   '2027-10-29': 'Diwali',
 }

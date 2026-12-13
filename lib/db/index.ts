@@ -13,6 +13,7 @@ let pushSubscriptionsTableReady: Promise<void> | null = null;
 let pushNotificationDeliveriesTableReady: Promise<void> | null = null;
 let leadManagementTablesReady: Promise<void> | null = null;
 let companyHolidaysTableReady: Promise<void> | null = null;
+let attendanceLocationColumnsReady: Promise<void> | null = null;
 
 /** Ensure per-employee working-time columns exist before querying employees. */
 export function ensureScheduleColumns() {
@@ -195,4 +196,23 @@ export function ensureCompanyHolidaysTable() {
     });
   }
   return companyHolidaysTableReady;
+}
+
+/** Ensure check-in and check-out live location columns exist on attendance. */
+export function ensureAttendanceLocationColumns() {
+  if (!attendanceLocationColumnsReady) {
+    attendanceLocationColumnsReady = pool.query(`
+      ALTER TABLE "attendance"
+      ADD COLUMN IF NOT EXISTS "check_out_latitude" numeric,
+      ADD COLUMN IF NOT EXISTS "check_out_longitude" numeric,
+      ADD COLUMN IF NOT EXISTS "check_in_accuracy" integer,
+      ADD COLUMN IF NOT EXISTS "check_out_accuracy" integer,
+      ADD COLUMN IF NOT EXISTS "check_in_address" text,
+      ADD COLUMN IF NOT EXISTS "check_out_address" text;
+    `).then(() => undefined).catch((error) => {
+      attendanceLocationColumnsReady = null;
+      throw error;
+    });
+  }
+  return attendanceLocationColumnsReady;
 }
