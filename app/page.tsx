@@ -10,16 +10,20 @@ import {
   Building2,
   CalendarDays,
   CalendarOff,
+  Camera,
   CheckCircle2,
   ChevronDown,
   Clock3,
   FileText,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   MapPin,
   Menu,
   Settings,
   ShieldCheck,
+  Trash2,
+  Upload,
   UserRound,
   Users,
   WalletCards,
@@ -749,20 +753,30 @@ export default function Page() {
     password?: { currentPassword: string; newPassword: string },
   ) {
     const requestedImage = payload.image?.trim() ?? "";
-    if (requestedImage) {
+    const isDataImage =
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(
+        requestedImage,
+      );
+    if (requestedImage && !isDataImage) {
       try {
         const imageUrl = new URL(requestedImage);
         if (imageUrl.protocol !== "https:" && imageUrl.protocol !== "http:")
           throw new Error("Unsupported image URL protocol");
       } catch {
-        setNotice("Enter a valid HTTP or HTTPS image URL.");
+        setNotice("Upload a valid PNG, JPG, WebP, or GIF image.");
         return false;
       }
+    }
+    if (isDataImage && requestedImage.length > 750_000) {
+      setNotice("Profile image is too large. Choose a smaller photo.");
+      return false;
     }
     setBusy(true);
     try {
       const { email, emailCurrentPassword, ...profile } = payload;
-      if (profile.name !== undefined || profile.image !== undefined) {
+      const hasProfileUpdate =
+        profile.name !== undefined || profile.image !== undefined;
+      if (hasProfileUpdate) {
         const result = await updateUser(profile);
         if (result.error) {
           setNotice(result.error.message ?? "Unable to update profile.");
@@ -786,7 +800,10 @@ export default function Page() {
         }
         emailChanged = result.changed === true;
       }
-      if (password?.currentPassword && password.newPassword) {
+      const hasPasswordUpdate = Boolean(
+        password?.currentPassword && password.newPassword,
+      );
+      if (hasPasswordUpdate && password) {
         const result = await changePassword({
           currentPassword: password.currentPassword,
           newPassword: password.newPassword,
@@ -800,15 +817,15 @@ export default function Page() {
       setNotice(
         emailChanged
           ? "Profile updated. Your new email is active, but was not verified because email delivery is not configured."
-          : "Profile updated successfully.",
+          : hasPasswordUpdate && !hasProfileUpdate && email === undefined
+            ? "Password updated successfully."
+            : "Profile updated successfully.",
       );
       recordAudit(
-        password?.newPassword ? "password_changed" : "profile_updated",
+        hasPasswordUpdate ? "password_changed" : "profile_updated",
         "user",
         undefined,
-        password?.newPassword
-          ? "Password changed."
-          : "Profile details updated.",
+        hasPasswordUpdate ? "Password changed." : "Profile details updated.",
       );
       await load();
       return true;
@@ -2192,6 +2209,39 @@ function ReportsModule({
   );
 }
 
+async function compressProfileImage(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type)) {
+    throw new Error("Please select a PNG, JPG, WebP, or GIF image.");
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("Image must be smaller than 5 MB.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("Could not read image file."));
+      element.src = objectUrl;
+    });
+    const maxDimension = 256;
+    const scale = Math.min(1, maxDimension / Math.max(img.width, img.height, 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Image processing is unavailable in this browser.");
+    }
+    context.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function ProfileSettings({
   user,
   busy,
@@ -2213,60 +2263,147 @@ function ProfileSettings({
 }) {
   const [name, setName] = useState(user.name);
   const [image, setImage] = useState(user.image ?? "");
+  const [photoError, setPhotoError] = useState("");
   const [email, setEmail] = useState(user.email);
   const [emailCurrentPassword, setEmailCurrentPassword] = useState("");
+  const [profileNotice, setProfileNotice] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [lastForm, setLastForm] = useState<"profile" | "password" | null>(null);
+
   useEffect(() => {
     setName(user.name);
     setImage(user.image ?? "");
     setEmail(user.email);
   }, [user.name, user.email, user.image]);
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const saved = await onSave(
-      {
-        name: name.trim(),
-        image: image.trim(),
-        email: email.trim(),
-        emailCurrentPassword,
-      },
-      currentPassword && newPassword
-        ? { currentPassword, newPassword }
-        : undefined,
-    );
-    if (saved) {
-      setEmailCurrentPassword("");
-      setCurrentPassword("");
-      setNewPassword("");
+
+  async function handlePhotoUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPhotoError("");
+    try {
+      const encoded = await compressProfileImage(file);
+      setImage(encoded);
+      setProfileNotice("Photo ready. Click Save profile to apply it.");
+    } catch (error) {
+      setPhotoError(
+        error instanceof Error ? error.message : "Unable to load photo.",
+      );
     }
   }
+
+  async function submitProfile(event: React.FormEvent) {
+    event.preventDefault();
+    setPhotoError("");
+    setProfileNotice("");
+    setLastForm("profile");
+    const saved = await onSave({
+      name: name.trim(),
+      image: image.trim(),
+      email: email.trim(),
+      emailCurrentPassword,
+    });
+    if (saved) {
+      setEmailCurrentPassword("");
+      setProfileNotice("Profile saved.");
+    }
+  }
+
+  async function submitPassword(event: React.FormEvent) {
+    event.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+    if (!currentPassword) {
+      setPasswordError("Enter your current password.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New password and confirm password do not match.");
+      return;
+    }
+    setLastForm("password");
+    setPasswordBusy(true);
+    const saved = await onSave(
+      {},
+      { currentPassword, newPassword },
+    );
+    setPasswordBusy(false);
+    if (saved) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSuccess("Password updated successfully.");
+    }
+  }
+
   return (
-    <div className="grid min-w-0 gap-4 sm:gap-6 xl:grid-cols-[1fr_.8fr]">
+    <div className="grid min-w-0 gap-4 sm:gap-6 xl:grid-cols-[1fr_.85fr]">
       <Panel
         title="Manage profile"
         description="Update the account details used across your workspace."
       >
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <div className="flex items-center gap-4 rounded-2xl bg-slate-50 p-4">
-            <div className="grid size-14 place-items-center overflow-hidden rounded-full bg-blue-100 text-xl font-bold text-blue-700">
-              {image ? (
-                <img
-                  src={image}
-                  alt="Profile"
-                  className="size-full object-cover"
+        <form onSubmit={submitProfile} className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-50 p-4">
+            <div className="flex items-center gap-4">
+              <div className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-blue-100 text-xl font-bold text-blue-700 ring-2 ring-white shadow-sm">
+                {image ? (
+                  <img
+                    src={image}
+                    alt="Profile"
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  user.name.charAt(0).toUpperCase()
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-slate-800">{email}</p>
+                <p className="text-xs text-slate-500">
+                  PNG, JPG, WebP or GIF · auto-resized for fast loading.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-bold text-blue-700 shadow-xs transition hover:bg-blue-50">
+                <Camera aria-hidden="true" className="size-4" />
+                <span>{image ? "Change photo" : "Upload photo"}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={handlePhotoUpload}
+                  className="sr-only"
                 />
-              ) : (
-                user.name.charAt(0).toUpperCase()
+              </label>
+              {image && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImage("");
+                    setPhotoError("");
+                    setProfileNotice("Photo removed. Click Save profile to apply.");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-50"
+                >
+                  <Trash2 aria-hidden="true" className="size-3.5" />
+                  Remove
+                </button>
               )}
             </div>
-            <div>
-              <p className="text-sm font-bold text-slate-800">{email}</p>
-              <p className="text-xs text-slate-500">
-                Your profile is saved securely to your account.
-              </p>
-            </div>
           </div>
+          {photoError && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+              {photoError}
+            </p>
+          )}
           <label className="text-sm font-semibold text-slate-700">
             Full name
             <input
@@ -2301,25 +2438,17 @@ function ProfileSettings({
             Email changes take effect immediately and require your current
             password. No verification email is sent.
           </p>
-          <label className="text-sm font-semibold text-slate-700">
-            Profile picture URL
-            <input
-              type="url"
-              value={image}
-              onChange={(event) => setImage(event.target.value)}
-              placeholder="https://..."
-              className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"
-            />
-          </label>
           <button
-            disabled={busy}
-            className="w-fit rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            type="submit"
+            disabled={busy || passwordBusy}
+            className="inline-flex w-fit items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-50"
           >
-            {busy ? "Saving…" : "Save profile"}
+            <Upload aria-hidden="true" className="size-4" />
+            {busy && !passwordBusy ? "Saving…" : "Save profile"}
           </button>
-          {notice && (
-            <p role="status" className="text-sm font-medium text-slate-500">
-              {notice}
+          {(profileNotice || (lastForm === "profile" && notice)) && (
+            <p role="status" className="text-sm font-medium text-slate-600">
+              {lastForm === "profile" && notice ? notice : profileNotice}
             </p>
           )}
         </form>
@@ -2328,13 +2457,13 @@ function ProfileSettings({
         title="Change password"
         description="Use a strong password you do not reuse elsewhere."
       >
-        <div className="flex flex-col gap-4">
+        <form onSubmit={submitPassword} className="flex flex-col gap-4">
           <label className="text-sm font-semibold text-slate-700">
             Current password
             <input
               type="password"
               autoComplete="current-password"
-              required={Boolean(newPassword)}
+              required
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"
@@ -2346,16 +2475,48 @@ function ProfileSettings({
               type="password"
               autoComplete="new-password"
               minLength={8}
-              required={Boolean(currentPassword)}
+              required
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"
             />
           </label>
-          <p className="text-xs text-slate-500">
-            Leave both fields blank to keep your current password.
-          </p>
-        </div>
+          <label className="text-sm font-semibold text-slate-700">
+            Confirm new password
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"
+            />
+          </label>
+          {passwordError && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+              {passwordError}
+            </p>
+          )}
+          {passwordSuccess && (
+            <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+              {passwordSuccess}
+            </p>
+          )}
+          {!passwordError && !passwordSuccess && lastForm === "password" && notice && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+              {notice}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={passwordBusy || busy}
+            className="inline-flex w-fit items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
+          >
+            <KeyRound aria-hidden="true" className="size-4" />
+            {passwordBusy ? "Updating…" : "Update password"}
+          </button>
+        </form>
       </Panel>
     </div>
   );

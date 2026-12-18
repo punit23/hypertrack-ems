@@ -6,34 +6,81 @@ import { attendance, companyHolidays, employees, offices } from '@/lib/db/schema
 import { getDayOffLabel } from '@/lib/holidays'
 import { indiaDateKey } from '@/lib/payroll'
 
-async function resolveLiveLocationLabel(latitude: number, longitude: number, officeName: string, distanceM: number) {
-  const fallback = `${officeName} (${distanceM}m away)`
+async function resolveLiveLocationLabel(
+  latitude: number,
+  longitude: number,
+  officeName: string,
+  distanceM: number,
+  officeAddress?: string | null,
+) {
+  const distanceNote = `${distanceM}m from ${officeName}`
+  const fallback = officeAddress?.trim()
+    ? `${officeAddress.trim()} · ${distanceNote}`
+    : `${officeName} (${distanceM}m away)`
+
   try {
     const response = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}&zoom=18&addressdetails=1`,
       {
-        headers: { 'User-Agent': 'FrontCrewEMS/1.0' },
-        signal: AbortSignal.timeout(2000),
+        headers: { 'User-Agent': 'FrontCrewEMS/1.0', 'Accept-Language': 'en' },
+        signal: AbortSignal.timeout(3500),
       },
     )
-    if (!response.ok) return fallback
-    const payload = await response.json().catch(() => null) as {
-      address?: Record<string, string | undefined>
-      display_name?: string
-    } | null
-    const addr = payload?.address
-    const parts = [
-      addr?.road || addr?.pedestrian || addr?.building,
-      addr?.suburb || addr?.neighbourhood || addr?.locality,
-      addr?.city || addr?.town || addr?.state_district || addr?.state,
-    ].filter((part): part is string => Boolean(part && part.trim()))
-    const concise = parts.length
-      ? Array.from(new Set(parts)).slice(0, 3).join(', ')
-      : payload?.display_name?.split(',').slice(0, 3).join(',').trim()
-    return concise ? `${concise} · ${distanceM}m from ${officeName}` : fallback
+    if (response.ok) {
+      const payload = await response.json().catch(() => null) as {
+        address?: Record<string, string | undefined>
+        display_name?: string
+      } | null
+      const addr = payload?.address
+      const streetLine = [
+        addr?.house_number,
+        addr?.amenity || addr?.building || addr?.office || addr?.shop || addr?.commercial,
+        addr?.road || addr?.pedestrian || addr?.footway,
+      ]
+        .filter((part): part is string => Boolean(part && part.trim()))
+        .join(' ')
+      const detailedParts = [
+        streetLine,
+        addr?.neighbourhood || addr?.quarter || addr?.suburb || addr?.residential || addr?.locality,
+        addr?.city_district || addr?.city || addr?.town || addr?.village,
+        addr?.state,
+        addr?.postcode,
+      ].filter((part): part is string => Boolean(part && part.trim()))
+      const formatted = detailedParts.length
+        ? Array.from(new Set(detailedParts)).join(', ')
+        : payload?.display_name?.split(',').slice(0, 6).map((part) => part.trim()).filter(Boolean).join(', ')
+      if (formatted) return `${formatted} (${distanceNote})`
+    }
   } catch {
-    return fallback
+    // Fall through to secondary reverse geocoder
   }
+
+  try {
+    const response = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&localityLanguage=en`,
+      { signal: AbortSignal.timeout(2500) },
+    )
+    if (response.ok) {
+      const payload = await response.json().catch(() => null) as {
+        locality?: string
+        city?: string
+        principalSubdivision?: string
+        postcode?: string
+      } | null
+      const parts = [
+        payload?.locality,
+        payload?.city,
+        payload?.principalSubdivision,
+        payload?.postcode,
+      ].filter((part): part is string => Boolean(part && part.trim()))
+      const formatted = Array.from(new Set(parts)).join(', ')
+      if (formatted) return `${formatted} (${distanceNote})`
+    }
+  } catch {
+    // Fall back to office address label below
+  }
+
+  return fallback
 }
 const distanceMeters = (latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) => {
   const radians = (degrees: number) => degrees * Math.PI / 180
@@ -50,7 +97,6 @@ const localDateKeyAtOffset = (date: Date, timezoneOffsetMinutes: number) => {
 export async function GET() {
   const session = await getAccessUser()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  await ensureAttendanceLocationColumns()
   await Promise.all([ensureScheduleColumns(), ensureCompanyHolidaysTable(), ensureAttendanceLocationColumns()])
 
   const isAdmin = session.role === 'super_admin'
@@ -142,7 +188,13 @@ export async function POST(request: Request) {
     verifiedAccuracy = typeof body.accuracy === 'number' && Number.isFinite(body.accuracy) && body.accuracy >= 0
       ? Math.round(body.accuracy)
       : null
-    resolvedLocationLabel = await resolveLiveLocationLabel(latitude, longitude, office.name, Math.round(distance))
+    resolvedLocationLabel = await resolveLiveLocationLabel(
+      latitude,
+      longitude,
+      office.name,
+      Math.round(distance),
+      office.address,
+    )
   }
 
   const existing = await db
