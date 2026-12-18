@@ -632,7 +632,8 @@ export default function Page() {
     recordAudit(
       method === "POST" ? "employee_created" : "employee_updated",
       "employee",
-      payload.id as string | number | undefined,
+      (result?.id as string | number | undefined) ??
+        (payload.id as string | number | undefined),
       method === "POST"
         ? "Employee account created."
         : "Employee account updated.",
@@ -1706,26 +1707,168 @@ function OfficeManager() {
   );
 }
 
-function AuditModule() {
-  const [logs, setLogs] = useState<
-    Array<{
-      id: number;
-      action: string;
-      entityType: string;
-      entityId: string | null;
-      details: string;
-      createdAt: string;
-    }>
-  >([]);
+type EnrichedAuditLog = {
+  id: number;
+  userId: string;
+  actorName: string;
+  actorEmail: string;
+  actorRole: string;
+  employeeId: number | null;
+  employeeUserId: string | null;
+  employeeName: string | null;
+  employeeCode: string | null;
+  employeeDepartment: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: string;
+  createdAt: string;
+};
+
+function AuditModule({
+  employees,
+  names,
+}: {
+  employees: Employee[];
+  names: Map<number, string | null>;
+}) {
+  const [logs, setLogs] = useState<EnrichedAuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
   const [auditNotice, setAuditNotice] = useState("");
+  const [viewMode, setViewMode] = useState<"timeline" | "employee">("employee");
+  const [employeeFilter, setEmployeeFilter] = useState("all");
+  const [entityFilter, setEntityFilter] = useState("all");
+  const [actionFilter, setActionFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [search, setSearch] = useState("");
+
   useEffect(() => {
     fetch("/api/audit", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : []))
-      .then(setLogs)
+      .then((rows) => setLogs(Array.isArray(rows) ? rows : []))
       .finally(() => setLoading(false));
   }, []);
+
+  const entityOptions = useMemo(
+    () => Array.from(new Set(logs.map((log) => log.entityType))).sort(),
+    [logs],
+  );
+  const actionOptions = useMemo(
+    () => Array.from(new Set(logs.map((log) => log.action))).sort(),
+    [logs],
+  );
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return logs.filter((log) => {
+      if (employeeFilter === "system" && log.employeeId !== null) return false;
+      if (
+        employeeFilter !== "all" &&
+        employeeFilter !== "system" &&
+        String(log.employeeId ?? "") !== employeeFilter
+      ) {
+        return false;
+      }
+      if (entityFilter !== "all" && log.entityType !== entityFilter) return false;
+      if (actionFilter !== "all" && log.action !== actionFilter) return false;
+      const dayKey = new Date(log.createdAt).toLocaleDateString("en-CA");
+      if (fromDate && dayKey < fromDate) return false;
+      if (toDate && dayKey > toDate) return false;
+      if (query) {
+        const empLabel =
+          log.employeeName ??
+          (log.employeeId ? names.get(log.employeeId) : "") ??
+          "";
+        const haystack = [
+          log.action,
+          log.entityType,
+          log.entityId ?? "",
+          log.details,
+          log.actorName,
+          log.actorEmail,
+          empLabel,
+          log.employeeCode ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [
+    logs,
+    employeeFilter,
+    entityFilter,
+    actionFilter,
+    fromDate,
+    toDate,
+    search,
+    names,
+  ]);
+
+  const groupedByEmployee = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        employeeId: number | null;
+        title: string;
+        subtitle: string;
+        items: EnrichedAuditLog[];
+      }
+    >();
+
+    for (const log of filtered) {
+      const key =
+        log.employeeId !== null ? `emp-${log.employeeId}` : "system-admin";
+      if (!groups.has(key)) {
+        const fallbackName =
+          log.employeeId !== null ? names.get(log.employeeId) : null;
+        groups.set(key, {
+          key,
+          employeeId: log.employeeId,
+          title:
+            log.employeeId !== null
+              ? log.employeeName || fallbackName || `Employee #${log.employeeId}`
+              : "Super Admin & Workspace",
+          subtitle:
+            log.employeeId !== null
+              ? [log.employeeCode, log.employeeDepartment]
+                  .filter(Boolean)
+                  .join(" · ") || "Employee activity"
+              : "System, office, holiday & admin-wide activity",
+          items: [],
+        });
+      }
+      groups.get(key)!.items.push(log);
+    }
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (a.employeeId === null) return 1;
+      if (b.employeeId === null) return -1;
+      return b.items[0].createdAt.localeCompare(a.items[0].createdAt);
+    });
+  }, [filtered, names]);
+
+  const hasActiveFilters =
+    employeeFilter !== "all" ||
+    entityFilter !== "all" ||
+    actionFilter !== "all" ||
+    Boolean(fromDate) ||
+    Boolean(toDate) ||
+    Boolean(search.trim());
+
+  function resetFilters() {
+    setEmployeeFilter("all");
+    setEntityFilter("all");
+    setActionFilter("all");
+    setFromDate("");
+    setToDate("");
+    setSearch("");
+  }
+
   async function clearAllLogs() {
     if (!logs.length || clearing) return;
     if (!window.confirm("Delete all audit logs? This cannot be undone.")) return;
@@ -1746,11 +1889,27 @@ function AuditModule() {
       setClearing(false);
     }
   }
+
   function exportCsv() {
     const csv = [
-      ["Date", "Action", "Entity", "Entity ID", "Details"],
-      ...logs.map((log) => [
+      [
+        "Date",
+        "Employee",
+        "Employee Code",
+        "Performed By",
+        "Role",
+        "Action",
+        "Category",
+        "Entity ID",
+        "Details",
+      ],
+      ...filtered.map((log) => [
         log.createdAt,
+        log.employeeName ??
+          (log.employeeId ? names.get(log.employeeId) ?? `Employee #${log.employeeId}` : "Workspace / System"),
+        log.employeeCode ?? "",
+        log.actorName,
+        log.actorRole,
         log.action,
         log.entityType,
         log.entityId ?? "",
@@ -1770,15 +1929,103 @@ function AuditModule() {
     link.click();
     URL.revokeObjectURL(url);
   }
+
+  const renderLogArticle = (log: EnrichedAuditLog) => {
+    const empLabel =
+      log.employeeName ??
+      (log.employeeId ? names.get(log.employeeId) ?? `Employee #${log.employeeId}` : null);
+    return (
+      <article
+        key={log.id}
+        aria-label={`${log.action} ${log.entityType} audit event`}
+        className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-6"
+      >
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 sm:flex-col">
+          <time
+            dateTime={log.createdAt}
+            className="break-words text-xs text-slate-500"
+          >
+            {new Date(log.createdAt).toLocaleString()}
+          </time>
+          <span className="break-words text-sm font-semibold text-slate-800">
+            {log.action}
+          </span>
+          <span className="text-xs text-slate-500">
+            By <span className="font-semibold text-slate-700">{log.actorName}</span>
+            {log.actorRole === "super_admin" ? " (Super Admin)" : ""}
+          </span>
+        </div>
+        <dl className="grid min-w-0 grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+          <div className="min-w-0">
+            <dt className="text-xs font-medium text-slate-400">Employee</dt>
+            <dd className="mt-1 break-words text-slate-700">
+              {empLabel ? (
+                <>
+                  <span className="font-semibold">{empLabel}</span>
+                  {log.employeeCode ? (
+                    <span className="block text-xs text-slate-400">
+                      {log.employeeCode}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <span className="text-slate-400">Workspace / System</span>
+              )}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs font-medium text-slate-400">Entity</dt>
+            <dd className="mt-1 break-words text-slate-700">
+              {log.entityType}
+              {log.entityId ? ` #${log.entityId}` : ""}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs font-medium text-slate-400">Details</dt>
+            <dd className="mt-1 break-words text-slate-600">
+              {log.details || "—"}
+            </dd>
+          </div>
+        </dl>
+      </article>
+    );
+  };
+
   return (
     <Panel
       title="Audit logs"
-      description="A database-backed history of administrative and workspace activity."
+      description="Employee-wise history and filters for workspace and administrative activity."
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-500">
-          {loading ? "Loading activity…" : `${logs.length} recorded events`}
-        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-slate-500">
+            {loading
+              ? "Loading activity…"
+              : `Showing ${filtered.length} of ${logs.length} events`}
+          </p>
+          <div
+            role="group"
+            aria-label="Audit view mode"
+            className="inline-flex rounded-xl bg-slate-100 p-1"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === "employee"}
+              onClick={() => setViewMode("employee")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${viewMode === "employee" ? "bg-white text-blue-700 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              Employee-wise
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "timeline"}
+              onClick={() => setViewMode("timeline")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${viewMode === "timeline" ? "bg-white text-blue-700 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              All timeline
+            </button>
+          </div>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -1791,59 +2038,158 @@ function AuditModule() {
           <button
             type="button"
             onClick={exportCsv}
-            disabled={!logs.length}
+            disabled={!filtered.length}
             className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
           >
             Export CSV
           </button>
         </div>
       </div>
+
+      <div className="mt-4 grid gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <label className="text-xs font-bold text-slate-500">
+          Employee
+          <select
+            value={employeeFilter}
+            onChange={(event) => setEmployeeFilter(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          >
+            <option value="all">All employees &amp; system</option>
+            {employees.map((employee) => (
+              <option key={employee.id} value={String(employee.id)}>
+                {(names.get(employee.id) ?? employee.employeeCode)} ({employee.employeeCode})
+              </option>
+            ))}
+            <option value="system">Workspace / System only</option>
+          </select>
+        </label>
+        <label className="text-xs font-bold text-slate-500">
+          Category
+          <select
+            value={entityFilter}
+            onChange={(event) => setEntityFilter(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          >
+            <option value="all">All categories</option>
+            {entityOptions.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-bold text-slate-500">
+          Action
+          <select
+            value={actionFilter}
+            onChange={(event) => setActionFilter(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          >
+            <option value="all">All actions</option>
+            {actionOptions.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-bold text-slate-500">
+          From
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(event) => setFromDate(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          />
+        </label>
+        <label className="text-xs font-bold text-slate-500">
+          To
+          <input
+            type="date"
+            value={toDate}
+            onChange={(event) => setToDate(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          />
+        </label>
+        <label className="text-xs font-bold text-slate-500">
+          Search
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Name, action, details…"
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          />
+        </label>
+      </div>
+      {hasActiveFilters && (
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-xs font-bold text-blue-600 hover:text-blue-800"
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+
       {auditNotice && (
         <p role="status" className="mt-3 rounded-xl bg-blue-50 px-4 py-2.5 text-xs font-semibold text-blue-800">
           {auditNotice}
         </p>
       )}
-      <div className="mt-5 divide-y divide-slate-100">
-        {logs.map((log) => (
-          <article
-            key={log.id}
-            aria-label={`${log.action} ${log.entityType} audit event`}
-            className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-6"
-          >
-            <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 sm:flex-col">
-              <time
-                dateTime={log.createdAt}
-                className="break-words text-xs text-slate-500"
-              >
-                {new Date(log.createdAt).toLocaleString()}
-              </time>
-              <span className="break-words text-sm font-semibold text-slate-800">
-                {log.action}
-              </span>
-            </div>
-            <dl className="grid min-w-0 grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div className="min-w-0">
-                <dt className="text-xs font-medium text-slate-400">Entity</dt>
-                <dd className="mt-1 break-words text-slate-700">
-                  {log.entityType}
-                  {log.entityId ? ` #${log.entityId}` : ""}
-                </dd>
+
+      {viewMode === "employee" ? (
+        <div className="mt-5 space-y-5">
+          {groupedByEmployee.map((group) => (
+            <section
+              key={group.key}
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {group.title}
+                  </h3>
+                  <p className="text-xs text-slate-500">{group.subtitle}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
+                    {group.items.length} {group.items.length === 1 ? "event" : "events"}
+                  </span>
+                  {group.employeeId !== null && employeeFilter !== String(group.employeeId) && (
+                    <button
+                      type="button"
+                      onClick={() => setEmployeeFilter(String(group.employeeId))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Focus
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="min-w-0">
-                <dt className="text-xs font-medium text-slate-400">Details</dt>
-                <dd className="mt-1 break-words text-slate-600">
-                  {log.details || "—"}
-                </dd>
+              <div className="divide-y divide-slate-100 px-4">
+                {group.items.map(renderLogArticle)}
               </div>
-            </dl>
-          </article>
-        ))}
-        {!loading && !logs.length && (
-          <p className="py-10 text-center text-sm text-slate-400">
-            No audit events recorded yet.
-          </p>
-        )}
-      </div>
+            </section>
+          ))}
+          {!loading && !groupedByEmployee.length && (
+            <p className="py-10 text-center text-sm text-slate-400">
+              {logs.length ? "No audit events match your current filters." : "No audit events recorded yet."}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="mt-5 divide-y divide-slate-100">
+          {filtered.map(renderLogArticle)}
+          {!loading && !filtered.length && (
+            <p className="py-10 text-center text-sm text-slate-400">
+              {logs.length ? "No audit events match your current filters." : "No audit events recorded yet."}
+            </p>
+          )}
+        </div>
+      )}
     </Panel>
   );
 }
@@ -1974,7 +2320,8 @@ function AdminContent({
     );
   if (module === "reports")
     return <ReportsModule attendance={attendance} names={names} />;
-  if (module === "audit") return <AuditModule />;
+  if (module === "audit")
+    return <AuditModule employees={employees} names={names} />;
   if (module === "settings")
     return (
       <ProfileSettings
